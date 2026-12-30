@@ -1,0 +1,18 @@
+## Interface: 16001
+## Title: Nice to be Nice
+## Notes: Says the friendly things for you: hellos, welcomes, grats and thanks.
+## Author: MCFBrandao
+## Version: @project-version@
+## Category: Chat & Communication
+## IconTexture: Interface\Icons\Spell_Holy_PrayerOfHealing
+## SavedVariables: NiceToBeNiceDB
+## AllowLoadGameType: camelot
+## X-Curse-Project-ID: 1917962
+## X-License: GPL-3.0
+
+Phrases.lua
+Bosses.lua
+Core.lua
+Queue.lua
+Moments.lua
+Options.lua
