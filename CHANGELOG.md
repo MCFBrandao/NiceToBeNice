@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- New, simpler options window. Every message is now one sentence with an on/off switch and an example of what it says.
+- "Change words" opens a separate page for that message only. Your changes are saved as you type.
+
 ## 0.1.1
 
 - The guild hello now waits 4 hours before it can be said again, instead of once per calendar day.

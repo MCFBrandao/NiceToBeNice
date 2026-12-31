@@ -2,120 +2,237 @@ local _, ns = ...
 
 local category
 
-local function buildPanel()
-	local panel = CreateFrame("Frame")
-	panel:Hide()
+-- The window has two pages. The first lists every message as a sentence with a
+-- switch. "Change words" opens the second, which only has that message's phrases.
+-- Every change is saved at once.
 
-	local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-	title:SetPoint("TOPLEFT", 16, -16)
-	title:SetText("Nice to be Nice")
+local ROW_HEIGHT = 38
 
-	local refreshers = {}
-	local editor, editorTitle, status, currentPool
+local function label(parent, font, width)
+	local text = parent:CreateFontString(nil, "ARTWORK", font)
+	text:SetJustifyH("LEFT")
+	if width then text:SetWidth(width) end
+	return text
+end
 
-	local function showPool(pool, title_)
-		currentPool = pool
-		editorTitle:SetText(title_ .. " (one phrase per line, {name} is the player's name)")
-		editor:SetText(table.concat(ns.GetPhrases(pool), "\n"))
-		editor:SetCursorPosition(0)
-		status:SetText("")
-	end
+local function checkbox(parent)
+	local box = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+	box:SetSize(26, 26)
+	return box
+end
 
-	local function addCheckbox(y, label, get, set)
-		local box = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-		box:SetSize(24, 24)
-		box:SetPoint("TOPLEFT", 14, y)
-		local text = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-		text:SetPoint("LEFT", box, "RIGHT", 4, 0)
-		text:SetText(label)
-		box:SetScript("OnClick", function(self) set(self:GetChecked() and true or false) end)
-		refreshers[#refreshers + 1] = function() box:SetChecked(get()) end
-	end
+local function button(parent, width, text)
+	local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+	b:SetSize(width, 22)
+	b:SetText(text)
+	return b
+end
 
-	local y = -42
-	addCheckbox(y, "Enable the addon", function() return ns.db.enabled end,
-		function(on) ns.db.enabled = on end)
-	y = y - 30
+local function fullPage(panel)
+	local page = CreateFrame("Frame", nil, panel)
+	page:SetPoint("TOPLEFT", 0, 0)
+	page:SetPoint("BOTTOMRIGHT", 0, 0)
+	return page
+end
 
-	for _, moment in ipairs(ns.MOMENTS) do
-		addCheckbox(y, moment.label, function() return ns.db.moments[moment.key] ~= false end,
-			function(on) ns.db.moments[moment.key] = on end)
-		local x = -16
-		for i = #moment.pools, 1, -1 do
-			local pool = moment.pools[i]
-			local button = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-			button:SetSize(74, 20)
-			button:SetPoint("TOPRIGHT", x, y - 2)
-			button:SetText(pool.label)
-			button:SetScript("OnClick", function()
-				showPool(pool.key, #moment.pools > 1 and (moment.label .. ": " .. pool.label) or moment.label)
-			end)
-			x = x - 76
+-- Page 1: the switches. Returns the page and a function that updates it.
+local function buildListPage(panel, openWords)
+	local page = fullPage(panel)
+
+	local master = checkbox(page)
+	master:SetPoint("TOPLEFT", 14, -12)
+	local masterText = label(page, "GameFontNormalLarge")
+	masterText:SetPoint("LEFT", master, "RIGHT", 4, 0)
+	masterText:SetText("Say nice things for me")
+
+	local list = CreateFrame("Frame", nil, page)
+	list:SetPoint("TOPLEFT", 14, -50)
+	list:SetPoint("BOTTOMRIGHT", -16, 0)
+
+	local rows = {}
+	local function refresh()
+		master:SetChecked(ns.db.enabled)
+		list:SetAlpha(ns.db.enabled and 1 or 0.45)
+		for _, row in ipairs(rows) do
+			local on = ns.db.moments[row.moment.key] ~= false
+			local shade = on and 1 or 0.5
+			row.box:SetChecked(on)
+			row.text:SetTextColor(shade, shade, shade)
+			local pool = row.moment.key == "guildHello" and ns.GuildHelloPool() or row.moment.key
+			local sample = ns.GetPhrases(pool)[1]:gsub("{name}", "Thrall")
+			row.sample:SetText("Example: " .. sample)
 		end
-		y = y - 26
 	end
 
-	editorTitle = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-	editorTitle:SetPoint("TOPLEFT", 18, y - 10)
-	editorTitle:SetWidth(600)
-	editorTitle:SetJustifyH("LEFT")
+	local y = 0
+	local function addSection(title, guild)
+		local header = label(list, "GameFontNormal")
+		header:SetPoint("TOPLEFT", 2, y - 4)
+		header:SetText(title)
+		y = y - 24
+		for _, moment in ipairs(ns.MOMENTS) do
+			if (moment.guild or false) == guild then
+				local row = { moment = moment }
+				row.box = checkbox(list)
+				row.box:SetPoint("TOPLEFT", 0, y)
+				row.box:SetScript("OnClick", function(self)
+					ns.db.moments[moment.key] = self:GetChecked() and true or false
+					refresh()
+				end)
+				row.text = label(list, "GameFontHighlight")
+				row.text:SetPoint("TOPLEFT", 32, y - 3)
+				row.text:SetText(moment.text)
+				row.sample = label(list, "GameFontDisableSmall")
+				row.sample:SetPoint("TOPLEFT", 32, y - 19)
+				local change = button(list, 110, "Change words")
+				change:SetPoint("TOPRIGHT", 0, y - 3)
+				change:SetScript("OnClick", function() openWords(moment) end)
+				rows[#rows + 1] = row
+				y = y - ROW_HEIGHT
+			end
+		end
+		y = y - 8
+	end
+	addSection("In my group", false)
+	addSection("In guild chat (sent when you next press a key)", true)
 
-	local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
-	scroll:SetPoint("TOPLEFT", 18, y - 28)
-	scroll:SetPoint("BOTTOMRIGHT", -38, 44)
-	local background = panel:CreateTexture(nil, "BACKGROUND")
-	background:SetPoint("TOPLEFT", scroll, -4, 4)
-	background:SetPoint("BOTTOMRIGHT", scroll, 4, -4)
-	background:SetColorTexture(0, 0, 0, 0.4)
+	master:SetScript("OnClick", function(self)
+		ns.db.enabled = self:GetChecked() and true or false
+		refresh()
+	end)
+	return page, refresh
+end
 
-	editor = CreateFrame("EditBox", nil, scroll)
+-- Page 2: the phrases of one message. Returns the page and a function that
+-- shows a message on it.
+local function buildWordsPage(panel, goBack)
+	local page = fullPage(panel)
+	local moment, pool
+
+	local back = button(page, 80, "Back")
+	back:SetPoint("TOPLEFT", 16, -14)
+
+	local title = label(page, "GameFontNormalLarge", 580)
+	title:SetPoint("TOPLEFT", 16, -50)
+	local hint = label(page, "GameFontHighlight", 580)
+	hint:SetPoint("TOPLEFT", 16, -76)
+
+	local tabs = {}
+	for i = 1, 4 do
+		tabs[i] = button(page, 100, "")
+		tabs[i]:SetPoint("TOPLEFT", 16 + (i - 1) * 104, -114)
+	end
+
+	local scroll = CreateFrame("ScrollFrame", nil, page, "UIPanelScrollFrameTemplate")
+	scroll:SetPoint("BOTTOMRIGHT", -44, 80)
+	local background = page:CreateTexture(nil, "BACKGROUND")
+	background:SetPoint("TOPLEFT", scroll, "TOPLEFT", -6, 6)
+	background:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT", 6, -6)
+	background:SetColorTexture(0, 0, 0, 0.45)
+
+	local editor = CreateFrame("EditBox", nil, scroll)
 	editor:SetMultiLine(true)
 	editor:SetAutoFocus(false)
 	editor:SetFontObject("ChatFontNormal")
-	editor:SetWidth(560)
-	editor:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	editor:SetWidth(550)
 	scroll:SetScrollChild(editor)
 	scroll:EnableMouse(true)
 	scroll:SetScript("OnMouseDown", function() editor:SetFocus() end)
 
-	local save = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-	save:SetSize(110, 22)
-	save:SetPoint("BOTTOMLEFT", 16, 12)
-	save:SetText("Save phrases")
+	local status = label(page, "GameFontHighlightSmall", 580)
+	status:SetPoint("BOTTOMLEFT", 16, 50)
+	local restore = button(page, 180, "Restore original words")
+	restore:SetPoint("BOTTOMLEFT", 16, 18)
 
-	local reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-	reset:SetSize(110, 22)
-	reset:SetPoint("LEFT", save, "RIGHT", 6, 0)
-	reset:SetText("Use defaults")
-
-	status = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-	status:SetPoint("LEFT", reset, "RIGHT", 10, 0)
-
-	local function reload(message)
-		editor:SetText(table.concat(ns.GetPhrases(currentPool), "\n"))
-		editor:ClearFocus()
-		status:SetText(message)
+	local function fillEditor()
+		editor:SetText(table.concat(ns.GetPhrases(pool.key), "\n"))
 	end
 
-	save:SetScript("OnClick", function()
-		local kept, refused = ns.SetPhrases(currentPool, editor:GetText())
+	local function showPool(newPool)
+		editor:ClearFocus() -- before the switch, while it still belongs to the old one
+		pool = newPool
+		for i, tab in ipairs(tabs) do
+			if moment.pools[i] == pool then tab:LockHighlight() else tab:UnlockHighlight() end
+		end
+		fillEditor()
+		editor:SetCursorPosition(0)
+		status:SetText("Changes are saved as you type.")
+	end
+
+	for i, tab in ipairs(tabs) do
+		tab:SetScript("OnClick", function() showPool(moment.pools[i]) end)
+	end
+
+	editor:SetScript("OnTextChanged", function(self, typed)
+		if not typed then return end
+		local kept, refused = ns.SetPhrases(pool.key, self:GetText())
 		if refused > 0 then
-			reload("Phrases containing \"ding\" were left out: they'd set off other players' addons.")
+			status:SetText("|cffff8060Lines with \"ding\" can't be used: they'd set off other players' addons.|r")
 		elseif kept == 0 then
-			reload("Nothing to save, so the defaults are back.")
+			status:SetText("Empty, so the original words will be used.")
 		else
-			reload("Saved.")
+			status:SetText("|cff80ff80Saved.|r")
 		end
 	end)
-	reset:SetScript("OnClick", function()
-		ns.db.phrases[currentPool] = nil
-		reload("Defaults restored.")
+	-- Shows what was really kept once the player is done typing.
+	editor:SetScript("OnEditFocusLost", fillEditor)
+	editor:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	-- Keeps the line being typed in view.
+	editor:SetScript("OnCursorChanged", function(_, _, cursorY, _, height)
+		local top, view, offset = -cursorY, scroll:GetHeight(), scroll:GetVerticalScroll()
+		if top < offset then
+			scroll:SetVerticalScroll(top)
+		elseif top + height > offset + view then
+			scroll:SetVerticalScroll(top + height - view)
+		end
 	end)
 
-	panel:SetScript("OnShow", function()
-		for _, refresh in ipairs(refreshers) do refresh() end
-		if not currentPool then showPool("groupHello", ns.MOMENT_BY_KEY.groupHello.label) end
+	restore:SetScript("OnClick", function()
+		editor:ClearFocus()
+		ns.db.phrases[pool.key] = nil
+		fillEditor()
+		status:SetText("|cff80ff80The original words are back.|r")
 	end)
+	back:SetScript("OnClick", function()
+		editor:ClearFocus()
+		goBack()
+	end)
+	page:SetScript("OnHide", function() editor:ClearFocus() end)
+
+	return page, function(newMoment)
+		moment = newMoment
+		title:SetText(moment.text)
+		hint:SetText("The addon says one of these lines, picked at random. Write one per line."
+			.. (moment.named and "\nWhere you write {name}, it says the player's name." or ""))
+		local hasTabs = #moment.pools > 1
+		for i, tab in ipairs(tabs) do
+			tab:SetShown(hasTabs)
+			if hasTabs then tab:SetText(moment.pools[i].label) end
+		end
+		scroll:SetPoint("TOPLEFT", 22, hasTabs and -150 or -122)
+		showPool(moment.pools[1])
+	end
+end
+
+local function buildPanel()
+	local panel = CreateFrame("Frame")
+	panel:Hide()
+	local listPage, refreshList, wordsPage, showWords
+
+	local function goToList()
+		wordsPage:Hide()
+		refreshList()
+		listPage:Show()
+	end
+	listPage, refreshList = buildListPage(panel, function(moment)
+		listPage:Hide()
+		showWords(moment)
+		wordsPage:Show()
+	end)
+	wordsPage, showWords = buildWordsPage(panel, goToList)
+	wordsPage:Hide()
+
+	panel:SetScript("OnShow", goToList)
 	return panel
 end
 

@@ -19,7 +19,8 @@ Messages wait a few seconds, and there is always a gap between them.
 
 ## Options
 
-Type `/ntbn` to switch each message on or off and to edit its phrases.
+Type `/ntbn` to switch each message on or off. **Change words** opens the phrases
+of one message, and saves your changes as you type.
 
 | Command | What it does |
 |---|---|

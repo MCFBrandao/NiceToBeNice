@@ -7,7 +7,8 @@ local SECRET = setmetatable({}, { __tostring = function() return "SECRET" end })
 local W -- the state of the imitation game, new for each test
 
 local function widget()
-	local w = { scripts = {}, shown = true }
+	local w = { scripts = {}, shown = true, text = "" }
+	W.widgets[#W.widgets + 1] = w
 	return setmetatable(w, { __index = function(_, method)
 		if method == "SetScript" then return function(self, n, f) self.scripts[n] = f end end
 		if method == "RegisterEvent" then
@@ -17,12 +18,21 @@ local function widget()
 			end
 		end
 		if method == "Hide" then return function(self) self.shown = false end end
+		if method == "Show" then return function(self) self.shown = true end end
 		if method == "SetShown" then return function(self, v) self.shown = v end end
 		if method == "SetPropagateKeyboardInput" then
 			return function(self, v) assert(not W.combat, "not allowed in combat"); self.propagates = v end
 		end
 		if method == "EnableKeyboard" then return function(self) W.keyFrame = self end end
 		if method == "SetText" then return function(self, t) self.text = t end end
+		if method == "SetChecked" then return function(self, v) self.checked = v end end
+		if method == "GetChecked" then return function(self) return self.checked end end
+		if method == "SetFocus" then return function(self) self.focus = true end end
+		if method == "ClearFocus" then
+			return function(self)
+				if self.focus == true then self.focus = false; self.scripts.OnEditFocusLost(self) end
+			end
+		end
 		if method == "GetText" then return function(self) return self.text end end
 		if method == "CreateFontString" or method == "CreateTexture" then return widget end
 		return function() end
@@ -32,7 +42,7 @@ end
 local function newWorld(saved)
 	W = { now = 1000, timers = {}, sent = {}, registered = {}, unknownEvents = {}, hour = "09",
 		clock = 1800000000, party = {}, dead = {}, guild = "Friends", fromKey = false,
-		blockUnkeyedGuild = true, blocked = 0, hooks = {}, printed = {} }
+		blockUnkeyedGuild = true, blocked = 0, hooks = {}, printed = {}, widgets = {} }
 	local env = setmetatable({}, { __index = _G })
 	W.env = env
 	env._G = env
@@ -372,11 +382,52 @@ end)
 
 test("options panel and commands run", function()
 	local _, env = start()
-	W.panel.scripts.OnShow()
 	local run = env.SlashCmdList.NICETOBENICE
 	run(""); eq(W.opened, 7)
 	for _, c in ipairs({ "help", "status", "debug", "test lastboss", "test", "say groupHello", "say guildHello", "off", "on" }) do run(c) end
 	W.wait(15, true); eq(#W.sent, 1, "say guildHello")
+end)
+
+-- The nth button with this text.
+local function click(text, n)
+	for _, w in ipairs(W.widgets) do
+		if w.text == text and w.scripts.OnClick then
+			n = (n or 1) - 1
+			if n == 0 then return w.scripts.OnClick(w) end
+		end
+	end
+	error("no button: " .. text)
+end
+
+test("options: editing words saves to the right message", function()
+	local ns = start()
+	W.panel.scripts.OnShow()
+	local editor
+	for _, w in ipairs(W.widgets) do if w.scripts.OnCursorChanged then editor = w end end
+	local function type_(text)
+		editor:SetFocus(); editor:SetText(text); editor.scripts.OnTextChanged(editor, true)
+	end
+	click("Change words", 1); type_("yo\n\nsup")
+	click("Back"); eq(table.concat(ns.GetPhrases("groupHello"), ","), "yo,sup")
+	click("Change words", 6); type_("morning!"); click("Night")
+	eq(ns.GetPhrases("guildMorning")[1], "morning!"); eq(ns.db.phrases.guildNight, nil)
+	eq(editor.text, table.concat(ns.DEFAULT_PHRASES.guildNight, "\n"), "night words shown")
+	click("Morning"); click("Restore original words"); eq(ns.db.phrases.guildMorning, nil)
+	click("Back"); click("Change words", 7); type_("nice ding\ngz"); click("Back")
+	eq(table.concat(ns.GetPhrases("ding"), ","), "gz")
+end)
+
+test("options: the switches change what is said", function()
+	local ns = start()
+	W.panel.scripts.OnShow()
+	local boxes = {}
+	for _, w in ipairs(W.widgets) do
+		if rawget(w, "checked") ~= nil then boxes[#boxes + 1] = w end
+	end
+	eq(#boxes, 10, "switches")
+	boxes[1].checked = false; boxes[1].scripts.OnClick(boxes[1]); eq(ns.db.enabled, false)
+	boxes[2].checked = false; boxes[2].scripts.OnClick(boxes[2]); eq(ns.db.moments.groupHello, false)
+	eq(ns.db.moments.groupWelcome, nil)
 end)
 
 local failed = 0

@@ -56,26 +56,29 @@ ns.DEFAULT_PHRASES = {
 	},
 }
 
--- One entry per on/off switch, in the order the options panel shows them.
+-- One entry per on/off switch, in the order the options window lists them.
+--   text   the sentence next to the switch
+--   named  whether its phrases can use {name}
+--   pools  its lists of phrases, when it has more than one
 ns.MOMENTS = {
-	{ key = "guildHello", label = "Say hello to the guild when I log in (every 4 hours at most)", guild = true,
+	{ key = "groupHello", text = "When I join a group, say hi" },
+	{ key = "groupWelcome", text = "When someone joins my group, welcome them", named = true },
+	{ key = "wipe", text = "When the group wipes, cheer everyone up" },
+	{ key = "resurrect", text = "When someone resurrects me, thank them", named = true },
+	{ key = "lastBoss", text = "When the last boss dies, thank the group" },
+	{ key = "guildHello", text = "When I log in, greet the guild (every 4 hours at most)", guild = true,
 		pools = {
 			{ key = "guildMorning", label = "Morning" }, { key = "guildAfternoon", label = "Afternoon" },
 			{ key = "guildEvening", label = "Evening" }, { key = "guildNight", label = "Night" },
 		} },
-	{ key = "groupHello", label = "Say hi when I join a group" },
-	{ key = "groupWelcome", label = "Welcome players who join my group" },
-	{ key = "wipe", label = "Encourage the group after a wipe" },
-	{ key = "resurrect", label = "Thank whoever resurrects me" },
-	{ key = "lastBoss", label = "Thank the group when the last boss dies" },
-	{ key = "ding", label = "Congratulate guildmates who say \"ding\"", guild = true },
-	{ key = "guildAchievement", label = "Congratulate guild achievements", guild = true },
-	{ key = "guildWelcome", label = "Welcome new guild members", guild = true },
+	{ key = "ding", text = "When a guildmate says \"ding\", congratulate them", guild = true, named = true },
+	{ key = "guildAchievement", text = "When a guildmate earns an achievement, congratulate them", guild = true, named = true },
+	{ key = "guildWelcome", text = "When someone joins the guild, welcome them", guild = true, named = true },
 }
 
 ns.MOMENT_BY_KEY, ns.GUILD_POOLS = {}, {}
 for _, moment in ipairs(ns.MOMENTS) do
-	moment.pools = moment.pools or { { key = moment.key, label = "Phrases" } }
+	moment.pools = moment.pools or { { key = moment.key } }
 	ns.MOMENT_BY_KEY[moment.key] = moment
 	for _, pool in ipairs(moment.pools) do
 		if moment.guild then ns.GUILD_POOLS[pool.key] = true end
