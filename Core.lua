@@ -114,7 +114,7 @@ ns.On("ADDON_LOADED", function(name)
 	if db.enabled == nil then db.enabled = true end
 	db.moments = db.moments or {} -- [moment] = false when switched off
 	db.phrases = db.phrases or {} -- [pool] = list, only when edited
-	db.greeted = db.greeted or {} -- [guild] = the day it was last greeted
+	db.greeted = db.greeted or {} -- [guild] = when it was last greeted, from time()
 	ns.db = db
 	if ns.SetupOptions then ns.SetupOptions() end
 end)

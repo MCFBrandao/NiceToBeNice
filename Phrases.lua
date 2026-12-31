@@ -58,7 +58,7 @@ ns.DEFAULT_PHRASES = {
 
 -- One entry per on/off switch, in the order the options panel shows them.
 ns.MOMENTS = {
-	{ key = "guildHello", label = "Say hello to the guild when I log in (once a day)", guild = true,
+	{ key = "guildHello", label = "Say hello to the guild when I log in (every 4 hours at most)", guild = true,
 		pools = {
 			{ key = "guildMorning", label = "Morning" }, { key = "guildAfternoon", label = "Afternoon" },
 			{ key = "guildEvening", label = "Evening" }, { key = "guildNight", label = "Night" },

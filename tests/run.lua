@@ -31,7 +31,7 @@ end
 
 local function newWorld(saved)
 	W = { now = 1000, timers = {}, sent = {}, registered = {}, unknownEvents = {}, hour = "09",
-		day = "2027-01-01", party = {}, dead = {}, guild = "Friends", fromKey = false,
+		clock = 1800000000, party = {}, dead = {}, guild = "Friends", fromKey = false,
 		blockUnkeyedGuild = true, blocked = 0, hooks = {}, printed = {} }
 	local env = setmetatable({}, { __index = _G })
 	W.env = env
@@ -43,7 +43,8 @@ local function newWorld(saved)
 	env.print = function(t) W.printed[#W.printed + 1] = t end
 	env.issecretvalue = function(v) return v == SECRET end
 	env.GetTime = function() return W.now end
-	env.date = function(f) return f == "%H" and W.hour or W.day end
+	env.date = function() return W.hour end
+	env.time = function() return W.clock end
 	env.CreateFrame = function()
 		local w = widget()
 		W.eventFrame = W.eventFrame or w
@@ -178,7 +179,7 @@ end
 local tests = {}
 local function test(name, f) tests[#tests + 1] = { name, f } end
 
-test("guild hello: once a day, matches the hour, needs a key press", function()
+test("guild hello: every 4 hours, matches the hour, needs a key press", function()
 	local ns, env = load()
 	W.fire("PLAYER_ENTERING_WORLD", true, false)
 	W.wait(30)
@@ -189,10 +190,18 @@ test("guild hello: once a day, matches the hour, needs a key press", function()
 	W.wait(3)
 	local saved = env.NiceToBeNiceDB
 	load(saved); W.fire("PLAYER_ENTERING_WORLD", true, false); W.wait(60, true)
-	eq(#W.sent, 0, "second login that day")
-	ns = load(saved); W.day, W.hour = "2027-01-02", "19"
+	eq(#W.sent, 0, "login right after")
+	local later = W.clock + 4 * 3600
+	load(saved); W.clock = later - 1; W.fire("PLAYER_ENTERING_WORLD", true, false); W.wait(60, true)
+	eq(#W.sent, 0, "just under 4 hours")
+	load(saved); W.clock = later; W.fire("PLAYER_ENTERING_WORLD", false, true); W.wait(60, true)
+	eq(#W.sent, 0, "reload after 4 hours"); eq(saved.greeted.Friends, later - 4 * 3600, "cooldown after a reload")
+	ns = load(saved); W.clock, W.hour = later, "19"
 	W.fire("PLAYER_ENTERING_WORLD", true, false); W.wait(60, true)
-	eq(#W.sent, 1, "next day"); fromPool(ns, "guildEvening", W.sent[1].text)
+	eq(#W.sent, 1, "login after 4 hours"); fromPool(ns, "guildEvening", W.sent[1].text)
+	load({ greeted = { Friends = "2027-01-01" } })
+	W.fire("PLAYER_ENTERING_WORLD", true, false); W.wait(60, true)
+	eq(#W.sent, 1, "with settings saved by 0.1.0")
 end)
 
 test("no hello after a reload, or without a guild", function()

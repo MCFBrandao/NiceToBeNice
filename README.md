@@ -4,7 +4,7 @@ A World of Warcraft: Forever addon that says the friendly things for you.
 
 | When | What it does |
 |---|---|
-| You log in | Greets your guild by time of day, once a day |
+| You log in | Greets your guild by time of day, at most once every 4 hours. A `/reload` doesn't count |
 | You join a group | Says a random hi, hey or howdy |
 | Someone joins your group | Welcomes them |
 | The group wipes | Says something encouraging |

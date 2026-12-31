@@ -23,6 +23,8 @@ local function guildHelloPool()
 end
 ns.GuildHelloPool = guildHelloPool
 
+local GUILD_HELLO_COOLDOWN = 4 * 60 * 60
+
 -- The guild's name can take a few seconds to arrive after logging in.
 local function tryGuildHello(attemptsLeft)
 	if not IsInGuild() and attemptsLeft <= 0 then return end
@@ -33,12 +35,14 @@ local function tryGuildHello(attemptsLeft)
 		end
 		return
 	end
-	if ns.db.greeted[guild] == date("%Y-%m-%d") then return end
+	-- Version 0.1.0 saved the day as text here, which no longer counts.
+	local last = ns.db.greeted[guild]
+	if type(last) == "number" and time() - last < GUILD_HELLO_COOLDOWN then return end
 	ns.Say("guildHello", {
 		where = "GUILD",
 		pool = guildHelloPool,
 		keepFor = 900,
-		onSent = function() ns.db.greeted[guild] = date("%Y-%m-%d") end,
+		onSent = function() ns.db.greeted[guild] = time() end,
 	})
 end
 

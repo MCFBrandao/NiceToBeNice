@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- The guild hello now waits 4 hours before it can be said again, instead of once per calendar day.
+  Logging in this morning and again tonight greets your guild both times. A /reload never counts as a login.
+
 ## 0.1.0
 
 First version, for World of Warcraft: Forever. It is an early version that has
