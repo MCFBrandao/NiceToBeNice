@@ -1,7 +1,7 @@
 -- Runs the addon against a small imitation of the game: lua5.1 tests/run.lua
 -- It checks the addon's own logic. It can't show what the real game allows.
 local unpack = unpack or table.unpack
-local FILES = { "Phrases.lua", "Bosses.lua", "Core.lua", "Queue.lua", "Moments.lua", "Options.lua" }
+local FILES = { "Phrases.lua", "Bosses.lua", "Core.lua", "Queue.lua", "Moments.lua", "Skin.lua", "Options.lua" }
 local SECRET = setmetatable({}, { __tostring = function() return "SECRET" end })
 
 local W -- the state of the imitation game, new for each test
@@ -10,6 +10,7 @@ local function widget()
 	local w = { scripts = {}, shown = true, text = "" }
 	W.widgets[#W.widgets + 1] = w
 	return setmetatable(w, { __index = function(_, method)
+		if method == "ScrollBar" then return {} end
 		if method == "SetScript" then return function(self, n, f) self.scripts[n] = f end end
 		if method == "RegisterEvent" then
 			return function(_, event)
@@ -428,6 +429,51 @@ test("options: the switches change what is said", function()
 	boxes[1].checked = false; boxes[1].scripts.OnClick(boxes[1]); eq(ns.db.enabled, false)
 	boxes[2].checked = false; boxes[2].scripts.OnClick(boxes[2]); eq(ns.db.moments.groupHello, false)
 	eq(ns.db.moments.groupWelcome, nil)
+end)
+
+-- Stands in for EllesmereUI, with the signatures from its skinning guide.
+local function fakeEllesmere(env, calls)
+	local S = { accent = { 0.1, 0.8, 0.6 }, font = "Fonts\\Naowh.ttf" }
+	local function count(kind)
+		return function(object)
+			assert(type(object) == "table", kind .. " needs a frame")
+			calls[kind] = (calls[kind] or 0) + 1
+		end
+	end
+	S.Panel, S.Button, S.Checkbox, S.ScrollBar = count("Panel"), count("Button"), count("Checkbox"), count("ScrollBar")
+	S.Font = function(text, r) text.fontPath, text.red = S.font, r end
+	S.GetAccentColor = function() return unpack(S.accent) end
+	S.GetFont = function() return S.font, "OUTLINE" end
+	S.OnLooksChanged = function(f) S.changed = f end
+	env.CreateFont = function(name)
+		local font = { name = name }
+		function font:SetFont(path) self.path = path end
+		function font:SetTextColor(r) self.red = r end
+		calls[name] = font
+		return font
+	end
+	env.EllesmereUI = { RegisterSkin = function(name, f) calls.name, calls.run = name, f end }
+	return S
+end
+
+test("EllesmereUI: every part is skinned, and follows the font and accent", function()
+	local calls, S = {}, nil
+	local ns = start(function(env) S = fakeEllesmere(env, calls) end)
+	eq(calls.name, "NiceToBeNice")
+	calls.run(S); W.panel.scripts.OnShow()
+	eq(calls.Checkbox, 10); eq(calls.Button, 15, "buttons"); eq(calls.Panel, 2)
+	for _, label in ipairs(ns.optionParts.labels) do eq(label.text.fontPath, S.font, "font") end
+	eq(calls.NiceToBeNiceButtonFont.path, S.font); eq(calls.NiceToBeNiceChosenFont.red, 0.1)
+	S.accent, S.font = { 0.9, 0, 0 }, "Other.ttf"; S.changed()
+	eq(calls.NiceToBeNiceChosenFont.red, 0.9); eq(calls.NiceToBeNiceEditorFont.path, "Other.ttf")
+	eq(ns.optionParts.labels[1].text.red, 0.9, "title color")
+end)
+
+test("EllesmereUI: turned off for this addon, nothing changes", function()
+	local calls = {}
+	local ns = start(function(env) fakeEllesmere(env, calls) end)
+	W.panel.scripts.OnShow() -- EllesmereUI never ran the skin
+	eq(calls.Panel, nil); eq(ns.StyleTab, nil)
 end)
 
 local failed = 0

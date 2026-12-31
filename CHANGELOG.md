@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+- If you use EllesmereUI, the options window now matches it, with your accent color and your font. You can turn that off for this addon in EllesmereUI's own options.
+
 ## 0.1.2
 
 - New, simpler options window. Every message is now one sentence with an on/off switch and an example of what it says.

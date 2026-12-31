@@ -6,6 +6,7 @@
 ## Category: Chat & Communication
 ## IconTexture: Interface\Icons\Spell_Holy_PrayerOfHealing
 ## SavedVariables: NiceToBeNiceDB
+## OptionalDeps: EllesmereUI
 ## AllowLoadGameType: camelot
 ## X-Curse-Project-ID: 1917962
 ## X-License: GPL-3.0
@@ -15,4 +16,5 @@ Bosses.lua
 Core.lua
 Queue.lua
 Moments.lua
+Skin.lua
 Options.lua

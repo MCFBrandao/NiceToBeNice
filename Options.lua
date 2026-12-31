@@ -8,16 +8,22 @@ local category
 
 local ROW_HEIGHT = 38
 
+-- Everything the window is made of, by kind, so that Skin.lua can restyle it.
+local parts = { labels = {}, checkboxes = {}, buttons = {}, tabs = {} }
+ns.optionParts = parts
+
 local function label(parent, font, width)
 	local text = parent:CreateFontString(nil, "ARTWORK", font)
 	text:SetJustifyH("LEFT")
 	if width then text:SetWidth(width) end
+	parts.labels[#parts.labels + 1] = { text = text, font = font }
 	return text
 end
 
 local function checkbox(parent)
 	local box = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
 	box:SetSize(26, 26)
+	parts.checkboxes[#parts.checkboxes + 1] = box
 	return box
 end
 
@@ -25,6 +31,7 @@ local function button(parent, width, text)
 	local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
 	b:SetSize(width, 22)
 	b:SetText(text)
+	parts.buttons[#parts.buttons + 1] = b
 	return b
 end
 
@@ -117,18 +124,20 @@ local function buildWordsPage(panel, goBack)
 	local hint = label(page, "GameFontHighlight", 580)
 	hint:SetPoint("TOPLEFT", 16, -76)
 
-	local tabs = {}
+	local tabs = parts.tabs
 	for i = 1, 4 do
 		tabs[i] = button(page, 100, "")
 		tabs[i]:SetPoint("TOPLEFT", 16 + (i - 1) * 104, -114)
 	end
 
-	local scroll = CreateFrame("ScrollFrame", nil, page, "UIPanelScrollFrameTemplate")
-	scroll:SetPoint("BOTTOMRIGHT", -44, 80)
-	local background = page:CreateTexture(nil, "BACKGROUND")
-	background:SetPoint("TOPLEFT", scroll, "TOPLEFT", -6, 6)
-	background:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT", 6, -6)
+	local box = CreateFrame("Frame", nil, page)
+	box:SetPoint("BOTTOMRIGHT", -38, 74)
+	local background = box:CreateTexture(nil, "BACKGROUND")
+	background:SetAllPoints()
 	background:SetColorTexture(0, 0, 0, 0.45)
+	local scroll = CreateFrame("ScrollFrame", nil, box, "UIPanelScrollFrameTemplate")
+	scroll:SetPoint("TOPLEFT", 6, -6)
+	scroll:SetPoint("BOTTOMRIGHT", -6, 6)
 
 	local editor = CreateFrame("EditBox", nil, scroll)
 	editor:SetMultiLine(true)
@@ -136,6 +145,7 @@ local function buildWordsPage(panel, goBack)
 	editor:SetFontObject("ChatFontNormal")
 	editor:SetWidth(550)
 	scroll:SetScrollChild(editor)
+	parts.box, parts.background, parts.scroll, parts.editor = box, background, scroll, editor
 	scroll:EnableMouse(true)
 	scroll:SetScript("OnMouseDown", function() editor:SetFocus() end)
 
@@ -152,7 +162,9 @@ local function buildWordsPage(panel, goBack)
 		editor:ClearFocus() -- before the switch, while it still belongs to the old one
 		pool = newPool
 		for i, tab in ipairs(tabs) do
-			if moment.pools[i] == pool then tab:LockHighlight() else tab:UnlockHighlight() end
+			tab.chosen = moment.pools[i] == pool
+			if tab.chosen then tab:LockHighlight() else tab:UnlockHighlight() end
+			if ns.StyleTab then ns.StyleTab(tab) end
 		end
 		fillEditor()
 		editor:SetCursorPosition(0)
@@ -209,7 +221,7 @@ local function buildWordsPage(panel, goBack)
 			tab:SetShown(hasTabs)
 			if hasTabs then tab:SetText(moment.pools[i].label) end
 		end
-		scroll:SetPoint("TOPLEFT", 22, hasTabs and -150 or -122)
+		box:SetPoint("TOPLEFT", 16, hasTabs and -144 or -116)
 		showPool(moment.pools[1])
 	end
 end
@@ -233,6 +245,7 @@ local function buildPanel()
 	wordsPage:Hide()
 
 	panel:SetScript("OnShow", goToList)
+	parts.panel, parts.refresh = panel, refreshList
 	return panel
 end
 
@@ -240,6 +253,7 @@ function ns.SetupOptions()
 	if not (Settings and Settings.RegisterCanvasLayoutCategory) then return end
 	category = Settings.RegisterCanvasLayoutCategory(buildPanel(), "Nice to be Nice")
 	Settings.RegisterAddOnCategory(category)
+	ns.SetupSkin()
 end
 
 -- Slash commands ------------------------------------------------------------
