@@ -30,6 +30,9 @@ of one message, and saves your changes as you type.
 | `/ntbn say <moment>` | Really sends one |
 | `/ntbn debug` | Shows what the addon notices and sends |
 
+If you use EllesmereUI, the options window follows its style, accent color and
+font. Otherwise it looks like the rest of the game's options.
+
 Moments: `guildHello`, `groupHello`, `groupWelcome`, `wipe`, `resurrect`,
 `lastBoss`, `ding`, `guildAchievement`, `guildWelcome`.
 
