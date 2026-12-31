@@ -1,0 +1,389 @@
+-- Runs the addon against a small imitation of the game: lua5.1 tests/run.lua
+-- It checks the addon's own logic. It can't show what the real game allows.
+local unpack = unpack or table.unpack
+local FILES = { "Phrases.lua", "Bosses.lua", "Core.lua", "Queue.lua", "Moments.lua", "Options.lua" }
+local SECRET = setmetatable({}, { __tostring = function() return "SECRET" end })
+
+local W -- the state of the imitation game, new for each test
+
+local function widget()
+	local w = { scripts = {}, shown = true }
+	return setmetatable(w, { __index = function(_, method)
+		if method == "SetScript" then return function(self, n, f) self.scripts[n] = f end end
+		if method == "RegisterEvent" then
+			return function(_, event)
+				if W.unknownEvents[event] then error("unknown event") end
+				W.registered[event] = true
+			end
+		end
+		if method == "Hide" then return function(self) self.shown = false end end
+		if method == "SetShown" then return function(self, v) self.shown = v end end
+		if method == "SetPropagateKeyboardInput" then
+			return function(self, v) assert(not W.combat, "not allowed in combat"); self.propagates = v end
+		end
+		if method == "EnableKeyboard" then return function(self) W.keyFrame = self end end
+		if method == "SetText" then return function(self, t) self.text = t end end
+		if method == "GetText" then return function(self) return self.text end end
+		if method == "CreateFontString" or method == "CreateTexture" then return widget end
+		return function() end
+	end })
+end
+
+local function newWorld(saved)
+	W = { now = 1000, timers = {}, sent = {}, registered = {}, unknownEvents = {}, hour = "09",
+		clock = 1800000000, party = {}, dead = {}, guild = "Friends", fromKey = false,
+		blockUnkeyedGuild = true, blocked = 0, hooks = {}, printed = {} }
+	local env = setmetatable({}, { __index = _G })
+	W.env = env
+	env._G = env
+	env.NiceToBeNiceDB = saved
+	env.UIParent, env.SlashCmdList = widget(), {}
+	env.LE_PARTY_CATEGORY_HOME, env.LE_PARTY_CATEGORY_INSTANCE = 1, 2
+	env.UNKNOWNOBJECT, env.ERR_GUILD_JOIN_S = "Unknown", "%s has joined the guild."
+	env.print = function(t) W.printed[#W.printed + 1] = t end
+	env.issecretvalue = function(v) return v == SECRET end
+	env.GetTime = function() return W.now end
+	env.date = function() return W.hour end
+	env.time = function() return W.clock end
+	env.CreateFrame = function()
+		local w = widget()
+		W.eventFrame = W.eventFrame or w
+		return w
+	end
+	local function after(delay, f, every)
+		local t = { at = W.now + delay, f = f, every = every }
+		t.Cancel = function(self) self.cancelled = true end
+		W.timers[#W.timers + 1] = t
+		return t
+	end
+	env.C_Timer = { After = function(d, f) after(d, f) end, NewTicker = function(d, f) return after(d, f, d) end }
+	env.InCombatLockdown = function() return W.combat or false end
+	env.IsInGuild = function() return W.guild ~= nil end
+	env.GetGuildInfo = function() return W.guild end
+	env.IsInRaid = function() return W.raid or false end
+	env.IsInGroup = function(category)
+		if #W.party == 0 then return false end
+		if category == 2 then return W.instanceGroup or false end
+		if category == 1 then return W.homeParty or not W.instanceGroup end
+		return true
+	end
+	env.GetNumSubgroupMembers = function() return #W.party end
+	env.GetNumGroupMembers = function() return #W.party > 0 and #W.party + 1 or 0 end
+	-- In a raid the player is raid1.
+	local function who(unit)
+		if unit == "player" or unit == "raid1" then return "Me" end
+		if unit:match("^raid") then return W.party[tonumber(unit:match("%d+")) - 1] end
+		return W.party[tonumber(unit:match("%d+"))]
+	end
+	env.UnitName = function(unit) return who(unit) end
+	env.UnitIsUnit = function(a, b) return who(a) == who(b) end
+	env.UnitIsConnected = function() return true end
+	env.UnitIsDeadOrGhost = function(unit) return W.dead[who(unit)] or false end
+	env.AcceptResurrect = function() end
+	env.hooksecurefunc = function(name, f) W.hooks[name] = f end
+	env.C_ChatInfo = {
+		InChatMessagingLockdown = function() return W.lockdown or false end,
+		SendChatMessage = function(text, channel, _, target)
+			assert(not W.lockdown, "sent during lockdown")
+			if (channel == "GUILD" and W.blockUnkeyedGuild or W.blockAll) and not W.fromKey then
+				W.blocked = W.blocked + 1
+				W.fire("ADDON_ACTION_BLOCKED", "NiceToBeNice", "UNKNOWN()")
+				return
+			end
+			W.sent[#W.sent + 1] = { text = text, channel = channel, target = target, at = W.now }
+		end,
+	}
+	env.Settings = {
+		RegisterCanvasLayoutCategory = function(panel)
+			W.panel = panel
+			return { GetID = function() return 7 end }
+		end,
+		RegisterAddOnCategory = function() end,
+		OpenToCategory = function(id) W.opened = id end,
+	}
+	W.fire = function(event, ...)
+		if W.registered[event] then W.eventFrame.scripts.OnEvent(W.eventFrame, event, ...) end
+	end
+	W.key = function()
+		if W.keyFrame and W.keyFrame.shown then
+			assert(W.keyFrame.propagates, "the player's keys would be swallowed")
+			W.fromKey = true
+			W.keyFrame.scripts.OnKeyDown()
+			W.fromKey = false
+		end
+	end
+	W.wait = function(seconds, withKeys)
+		local stop, steps = W.now + seconds, 0
+		while W.now < stop - 1e-6 do
+			W.now = W.now + 0.25
+			for _, t in ipairs({ unpack(W.timers) }) do
+				if not t.cancelled and W.now >= t.at then
+					steps = steps + 1
+					assert(steps < 5000, "timers run away")
+					if t.every then t.at = W.now + t.every else t.cancelled = true end
+					t.f()
+				end
+			end
+			for i = #W.timers, 1, -1 do if W.timers[i].cancelled then table.remove(W.timers, i) end end
+			if withKeys then W.key() end
+		end
+	end
+	return env
+end
+
+local function load(saved, prepare)
+	local env = newWorld(saved)
+	if prepare then prepare(env) end
+	local ns = {}
+	for _, file in ipairs(FILES) do
+		local chunk = assert(loadfile(file))
+		setfenv(chunk, env)
+		chunk("NiceToBeNice", ns)
+	end
+	W.fire("ADDON_LOADED", "NiceToBeNice")
+	return ns, env
+end
+
+-- Logs in without the guild hello getting in the way.
+local function start(prepare)
+	local ns, env = load(nil, prepare)
+	W.fire("PLAYER_ENTERING_WORLD", false, true)
+	W.wait(10)
+	return ns, env
+end
+
+local function join(...)
+	W.party = { ... }
+	W.fire("GROUP_ROSTER_UPDATE")
+end
+
+local function groupOf(...)
+	join(...)
+	W.wait(15)
+	W.sent = {}
+end
+
+local function eq(actual, expected, what)
+	if actual ~= expected then
+		error(("%s: expected %s, got %s"):format(what or "value", tostring(expected), tostring(actual)), 2)
+	end
+end
+
+local function fromPool(ns, pool, text, name)
+	for _, phrase in ipairs(ns.GetPhrases(pool)) do
+		if phrase:gsub("{name}", name or "") == text then return true end
+	end
+	error(("'%s' is not a %s phrase"):format(text, pool), 2)
+end
+
+local tests = {}
+local function test(name, f) tests[#tests + 1] = { name, f } end
+
+test("guild hello: every 4 hours, matches the hour, needs a key press", function()
+	local ns, env = load()
+	W.fire("PLAYER_ENTERING_WORLD", true, false)
+	W.wait(30)
+	eq(#W.sent, 0, "without a key press"); eq(W.blocked, 0, "refused")
+	W.wait(5, true)
+	eq(#W.sent, 1, "messages"); eq(W.sent[1].channel, "GUILD")
+	fromPool(ns, "guildMorning", W.sent[1].text)
+	W.wait(3)
+	local saved = env.NiceToBeNiceDB
+	load(saved); W.fire("PLAYER_ENTERING_WORLD", true, false); W.wait(60, true)
+	eq(#W.sent, 0, "login right after")
+	local later = W.clock + 4 * 3600
+	load(saved); W.clock = later - 1; W.fire("PLAYER_ENTERING_WORLD", true, false); W.wait(60, true)
+	eq(#W.sent, 0, "just under 4 hours")
+	load(saved); W.clock = later; W.fire("PLAYER_ENTERING_WORLD", false, true); W.wait(60, true)
+	eq(#W.sent, 0, "reload after 4 hours"); eq(saved.greeted.Friends, later - 4 * 3600, "cooldown after a reload")
+	ns = load(saved); W.clock, W.hour = later, "19"
+	W.fire("PLAYER_ENTERING_WORLD", true, false); W.wait(60, true)
+	eq(#W.sent, 1, "login after 4 hours"); fromPool(ns, "guildEvening", W.sent[1].text)
+	load({ greeted = { Friends = "2027-01-01" } })
+	W.fire("PLAYER_ENTERING_WORLD", true, false); W.wait(60, true)
+	eq(#W.sent, 1, "with settings saved by 0.1.0")
+end)
+
+test("no hello after a reload, or without a guild", function()
+	load(); W.fire("PLAYER_ENTERING_WORLD", false, true); W.wait(60, true)
+	eq(#W.sent, 0)
+	load(); W.guild = nil; W.fire("PLAYER_ENTERING_WORLD", true, false); W.wait(60, true)
+	eq(#W.sent, 0)
+end)
+
+test("joining a group says hi once, to the right channel", function()
+	local ns = start()
+	join("Ann"); W.wait(1); join("Ann", "Bob"); W.wait(20)
+	eq(#W.sent, 1); eq(W.sent[1].channel, "PARTY"); fromPool(ns, "groupHello", W.sent[1].text)
+	start(); W.raid = true; join("Ann", "Bob"); W.wait(20)
+	eq(#W.sent, 1); eq(W.sent[1].channel, "RAID")
+	start(); W.instanceGroup = true; join("Ann", "Bob"); W.wait(20)
+	eq(#W.sent, 1); eq(W.sent[1].channel, "INSTANCE_CHAT")
+end)
+
+test("already being in a group at login says nothing", function()
+	load(); W.guild = nil
+	W.fire("PLAYER_ENTERING_WORLD", true, false); W.wait(3)
+	join("Ann", "Bob"); W.wait(40)
+	eq(#W.sent, 0)
+end)
+
+test("newcomers are welcomed together, and only once", function()
+	local ns = start(); groupOf("Ann")
+	join("Ann", "Bob"); W.wait(1); join("Ann", "Bob", "Cat"); W.wait(40)
+	eq(#W.sent, 1); fromPool(ns, "groupWelcome", W.sent[1].text, "Bob and Cat")
+	join("Ann", "Cat"); W.wait(5); join("Ann", "Bob", "Cat"); W.wait(40)
+	eq(#W.sent, 1, "after Bob came back")
+end)
+
+test("returning to the old party from the dungeon finder welcomes nobody", function()
+	start(); groupOf("Ann", "Bob")
+	W.homeParty = true -- the game keeps the old party in the background
+	W.instanceGroup = true; join("Xen", "Yan"); W.wait(20)
+	eq(#W.sent, 1, "hello to the dungeon group"); W.sent = {}
+	W.instanceGroup = false; join("Ann", "Bob"); W.wait(20)
+	for _, m in ipairs(W.sent) do error("unexpected: " .. m.text) end
+end)
+
+test("leaving drops messages meant for that group", function()
+	start(); join("Ann"); W.wait(1); join(); W.wait(20)
+	eq(#W.sent, 0)
+end)
+
+test("last boss: thanks once, after the lockdown", function()
+	local ns = start(); groupOf("Ann")
+	W.lockdown = true
+	W.fire("ENCOUNTER_END", 1, "Edwin VanCleef", 1, 5, 1)
+	W.fire("ENCOUNTER_END", 1, "Edwin VanCleef", 1, 5, 1)
+	W.wait(20); eq(#W.sent, 0, "during lockdown")
+	W.lockdown = false; W.wait(20)
+	eq(#W.sent, 1); fromPool(ns, "lastBoss", W.sent[1].text)
+end)
+
+test("last boss: found by ID; other bosses and hidden names are ignored", function()
+	start(); groupOf("Ann")
+	W.fire("ENCOUNTER_END", 1, "Rhahk'Zor", 1, 5, 1)
+	W.fire("ENCOUNTER_END", SECRET, SECRET, 1, 5, 1)
+	W.wait(20); eq(#W.sent, 0)
+	W.fire("ENCOUNTER_END", 3451, "Aufseher", 1, 5, 1); W.wait(20)
+	eq(#W.sent, 1)
+end)
+
+test("wipes: a boss wipe and a trash wipe, one message each", function()
+	local ns = start(); groupOf("Ann", "Bob")
+	W.dead = { Me = true, Ann = true, Bob = true }
+	W.fire("PLAYER_DEAD"); W.fire("ENCOUNTER_END", 1, "Herod", 1, 5, 0); W.wait(30)
+	eq(#W.sent, 1); fromPool(ns, "wipe", W.sent[1].text)
+	W.dead = {}; W.wait(120); W.sent = {}
+	W.dead = { Me = true }; W.fire("PLAYER_DEAD"); W.wait(5); eq(#W.sent, 0, "others alive")
+	W.dead = { Me = true, Ann = true, Bob = true }; W.wait(20); eq(#W.sent, 1, "all dead")
+end)
+
+test("a boss that resets with nobody dead is not a wipe", function()
+	start(); groupOf("Ann"); W.fire("ENCOUNTER_END", 1, "Herod", 1, 5, 0); W.wait(30)
+	eq(#W.sent, 0)
+end)
+
+test("resurrection: thanks after accepting, whispers to strangers", function()
+	local ns = start(); groupOf("Ann")
+	W.dead = { Me = true }
+	W.fire("RESURRECT_REQUEST", "Ann"); W.hooks.AcceptResurrect(); W.wait(3); eq(#W.sent, 0)
+	W.dead = {}; W.fire("PLAYER_ALIVE"); W.wait(10)
+	eq(#W.sent, 1); eq(W.sent[1].channel, "PARTY"); fromPool(ns, "resurrect", W.sent[1].text, "Ann")
+	W.sent = {}
+	W.fire("RESURRECT_REQUEST", "Zed-Realm"); W.hooks.AcceptResurrect(); W.fire("PLAYER_ALIVE"); W.wait(10)
+	eq(W.sent[1].channel, "WHISPER"); eq(W.sent[1].target, "Zed-Realm")
+	W.sent = {}
+	W.fire("RESURRECT_REQUEST", "Ann"); W.fire("PLAYER_UNGHOST"); W.wait(10)
+	eq(#W.sent, 0, "declined, ran back")
+end)
+
+test("ding: congratulates others, not me, not twice, not lookalikes", function()
+	local ns = start()
+	for _, text in ipairs({ "wedding tomorrow", "finding a group", "looking for |Hitem:1|h[Ding Bell]|h", "hello" }) do
+		W.fire("CHAT_MSG_GUILD", text, "Ann-Realm")
+	end
+	W.fire("CHAT_MSG_GUILD", "ding!", "Me-Realm")
+	W.fire("CHAT_MSG_GUILD", SECRET, "Ann-Realm")
+	W.wait(10, true); eq(#W.sent, 0)
+	W.fire("CHAT_MSG_GUILD", "DING 20!!", "Ann-Realm"); W.fire("CHAT_MSG_GUILD", "diiing", "Ann-Realm")
+	W.wait(20, true)
+	eq(#W.sent, 1); fromPool(ns, "ding", W.sent[1].text, "Ann")
+end)
+
+test("guild joins and achievements", function()
+	local ns = start()
+	W.fire("CHAT_MSG_SYSTEM", "Dan has joined the guild."); W.fire("CHAT_MSG_SYSTEM", "Dan has come online.")
+	W.wait(15, true); eq(#W.sent, 1); fromPool(ns, "guildWelcome", W.sent[1].text, "Dan")
+	W.sent = {}
+	W.fire("CHAT_MSG_GUILD_ACHIEVEMENT", "%s has earned...", "Eve"); W.wait(15, true)
+	eq(#W.sent, 1); fromPool(ns, "guildAchievement", W.sent[1].text, "Eve")
+end)
+
+test("loads on a client without the achievement event", function()
+	start(function() W.unknownEvents.CHAT_MSG_GUILD_ACHIEVEMENT = true end)
+	eq(W.registered.CHAT_MSG_GUILD_ACHIEVEMENT, nil)
+	eq(W.registered.CHAT_MSG_SYSTEM, true)
+end)
+
+test("a refused group message is retried once with a key press", function()
+	start(); W.blockAll = true; join("Ann"); W.wait(15)
+	eq(W.blocked, 1); eq(#W.sent, 0)
+	W.wait(5, true); eq(#W.sent, 1)
+end)
+
+test("the key listener isn't created during combat", function()
+	start(); W.combat = true; W.fire("CHAT_MSG_GUILD", "ding", "Ann"); W.wait(15, true)
+	eq(#W.sent, 0); W.combat = false; W.wait(5, true); eq(#W.sent, 1)
+	W.wait(2); eq(W.keyFrame.shown, false, "listener after sending")
+end)
+
+test("messages keep a gap, and stale ones are dropped", function()
+	start()
+	for _, n in ipairs({ "A", "B", "C" }) do W.fire("CHAT_MSG_GUILD", "ding", n) end
+	W.wait(20, true); eq(#W.sent, 3)
+	for i = 2, 3 do assert(W.sent[i].at - W.sent[i - 1].at >= 2, "too close together") end
+	W.fire("CHAT_MSG_GUILD", "ding", "D"); W.wait(400); W.wait(5, true); eq(#W.sent, 3, "stale")
+end)
+
+test("switches: one moment, and the whole addon", function()
+	local ns = start(); ns.db.moments.groupHello = false; join("Ann"); W.wait(20); eq(#W.sent, 0)
+	ns = start(); ns.db.enabled = false; W.fire("CHAT_MSG_GUILD", "ding", "Ann"); W.wait(20, true); eq(#W.sent, 0)
+end)
+
+test("phrases: no repeats, edits kept, 'ding' refused for the guild", function()
+	local ns = start()
+	local last
+	for _ = 1, 200 do
+		local phrase = ns.PickPhrase("groupHello")
+		assert(phrase ~= last, "repeated"); last = phrase
+	end
+	local kept, refused = ns.SetPhrases("ding", "  yay {name}  \n\nnice ding {name}\n")
+	eq(kept, 1); eq(refused, 1); eq(ns.PickPhrase("ding", "100%Ann"), "yay 100%Ann"); eq(ns.PickPhrase("ding"), "yay")
+	ns.SetPhrases("ding", ""); eq(ns.GetPhrases("ding"), ns.DEFAULT_PHRASES.ding)
+end)
+
+test("built-in phrases can't set off another copy of the addon", function()
+	local ns = start()
+	for pool, phrases in pairs(ns.DEFAULT_PHRASES) do
+		for _, phrase in ipairs(phrases) do assert(not ns.SaysDing(phrase), pool .. ": " .. phrase) end
+	end
+end)
+
+test("options panel and commands run", function()
+	local _, env = start()
+	W.panel.scripts.OnShow()
+	local run = env.SlashCmdList.NICETOBENICE
+	run(""); eq(W.opened, 7)
+	for _, c in ipairs({ "help", "status", "debug", "test lastboss", "test", "say groupHello", "say guildHello", "off", "on" }) do run(c) end
+	W.wait(15, true); eq(#W.sent, 1, "say guildHello")
+end)
+
+local failed = 0
+for _, t in ipairs(tests) do
+	local ok, err = pcall(t[2])
+	if not ok then failed = failed + 1 end
+	print((ok and "ok    " or "FAIL  ") .. t[1] .. (ok and "" or "\n      " .. tostring(err)))
+end
+print(("%d of %d tests passed"):format(#tests - failed, #tests))
+if failed > 0 then error("tests failed", 0) end
