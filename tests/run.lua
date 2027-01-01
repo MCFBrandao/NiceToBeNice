@@ -339,6 +339,10 @@ end)
 
 test("first and last names: greets by first name, tells namesakes apart", function()
 	local ns = start(); groupOf("Ann Smith")
+	for _, pool in ipairs({ "groupWelcome", "guildWelcome" }) do
+		for _, phrase in ipairs(ns.DEFAULT_PHRASES[pool]) do assert(not phrase:find("{name}"), phrase) end
+		ns.SetPhrases(pool, "hi {name}") -- players can still add it
+	end
 	join("Ann Smith", "Ann Jones"); W.wait(40)
 	eq(#W.sent, 1); fromPool(ns, "groupWelcome", W.sent[1].text, "Ann")
 	W.sent = {}

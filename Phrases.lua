@@ -22,7 +22,7 @@ ns.DEFAULT_PHRASES = {
 		"hi", "hey", "howdy", "hello", "heya", "hey :)", "hi there",
 	},
 	groupWelcome = {
-		"hey {name}", "hi {name}", "welcome {name}", "heya {name}", "hey, welcome", "hi, welcome :)", "hey :)",
+		"welcome", "hey, welcome", "hi, welcome :)", "welcome :)", "hey :)", "hi there",
 	},
 	wipe = {
 		"no worries, we got this", "all good, next one's ours", "close one, let's go again",
@@ -46,7 +46,7 @@ ns.DEFAULT_PHRASES = {
 		"grats!", "oh nice, gz",
 	},
 	guildWelcome = {
-		"welcome {name}", "hey {name}, welcome", "hi {name} :)", "hey {name}", "welcome :)", "hey, welcome",
+		"welcome", "welcome :)", "hey, welcome", "hi, welcome", "hi and welcome :)",
 	},
 }
 
