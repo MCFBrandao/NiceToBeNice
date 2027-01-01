@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4
+
+- If a player outside your group resurrects you, the addon now uses the /thank emote on them instead of a whisper.
+- Hellos and welcomes are shorter and more low-key, and no longer address "everyone" or "all".
+- Welcomes no longer say the player's name, and other messages use the first name only. You can still add {name} to any welcome.
+- Fixed the addon not recognizing you and your group members by their first and last names. It could congratulate you on your own "ding".
+
 ## 0.1.3
 
 - If you use EllesmereUI, the options window now matches it, with your accent color and your font. You can turn that off for this addon in EllesmereUI's own options.

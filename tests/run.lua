@@ -86,7 +86,12 @@ local function newWorld(saved)
 		if unit:match("^raid") then return W.party[tonumber(unit:match("%d+")) - 1] end
 		return W.party[tonumber(unit:match("%d+"))]
 	end
-	env.UnitName = function(unit) return who(unit) end
+	-- Forever returns the last name where other versions return the realm.
+	env.UnitName = function(unit)
+		local first, last = (who(unit) or ""):match("^(%S+)%s*(%S*)")
+		if first == "Me" then last = "Myself" end
+		return first, last ~= "" and last or nil
+	end
 	env.UnitIsUnit = function(a, b) return who(a) == who(b) end
 	env.UnitIsConnected = function() return true end
 	env.UnitIsDeadOrGhost = function(unit) return W.dead[who(unit)] or false end
@@ -94,7 +99,12 @@ local function newWorld(saved)
 	env.hooksecurefunc = function(name, f) W.hooks[name] = f end
 	env.C_ChatInfo = {
 		InChatMessagingLockdown = function() return W.lockdown or false end,
+		PerformEmote = function(emote, target)
+			W.sent[#W.sent + 1] = { text = emote, channel = "EMOTE", target = target, at = W.now }
+			return true
+		end,
 		SendChatMessage = function(text, channel, _, target)
+			assert(channel ~= "WHISPER", "the addon never whispers")
 			assert(not W.lockdown, "sent during lockdown")
 			if (channel == "GUILD" and W.blockUnkeyedGuild or W.blockAll) and not W.fromKey then
 				W.blocked = W.blocked + 1
@@ -242,7 +252,8 @@ end)
 test("newcomers are welcomed together, and only once", function()
 	local ns = start(); groupOf("Ann")
 	join("Ann", "Bob"); W.wait(1); join("Ann", "Bob", "Cat"); W.wait(40)
-	eq(#W.sent, 1); fromPool(ns, "groupWelcome", W.sent[1].text, "Bob and Cat")
+	eq(#W.sent, 1); fromPool(ns, "groupWelcome", W.sent[1].text)
+	eq(W.sent[1].text:find("Bob"), nil, "names")
 	join("Ann", "Cat"); W.wait(5); join("Ann", "Bob", "Cat"); W.wait(40)
 	eq(#W.sent, 1, "after Bob came back")
 end)
@@ -295,7 +306,7 @@ test("a boss that resets with nobody dead is not a wipe", function()
 	eq(#W.sent, 0)
 end)
 
-test("resurrection: thanks after accepting, whispers to strangers", function()
+test("resurrection: thanks after accepting, /thank for strangers", function()
 	local ns = start(); groupOf("Ann")
 	W.dead = { Me = true }
 	W.fire("RESURRECT_REQUEST", "Ann"); W.hooks.AcceptResurrect(); W.wait(3); eq(#W.sent, 0)
@@ -303,7 +314,10 @@ test("resurrection: thanks after accepting, whispers to strangers", function()
 	eq(#W.sent, 1); eq(W.sent[1].channel, "PARTY"); fromPool(ns, "resurrect", W.sent[1].text, "Ann")
 	W.sent = {}
 	W.fire("RESURRECT_REQUEST", "Zed-Realm"); W.hooks.AcceptResurrect(); W.fire("PLAYER_ALIVE"); W.wait(10)
-	eq(W.sent[1].channel, "WHISPER"); eq(W.sent[1].target, "Zed-Realm")
+	eq(#W.sent, 1); eq(W.sent[1].channel, "EMOTE"); eq(W.sent[1].text, "THANK"); eq(W.sent[1].target, "Zed-Realm")
+	join(); W.wait(3); W.sent = {}
+	W.fire("RESURRECT_REQUEST", "Zed"); W.hooks.AcceptResurrect(); W.fire("PLAYER_ALIVE"); W.wait(10)
+	eq(#W.sent, 1, "alone"); eq(W.sent[1].channel, "EMOTE")
 	W.sent = {}
 	W.fire("RESURRECT_REQUEST", "Ann"); W.fire("PLAYER_UNGHOST"); W.wait(10)
 	eq(#W.sent, 0, "declined, ran back")
@@ -314,12 +328,41 @@ test("ding: congratulates others, not me, not twice, not lookalikes", function()
 	for _, text in ipairs({ "wedding tomorrow", "finding a group", "looking for |Hitem:1|h[Ding Bell]|h", "hello" }) do
 		W.fire("CHAT_MSG_GUILD", text, "Ann-Realm")
 	end
-	W.fire("CHAT_MSG_GUILD", "ding!", "Me-Realm")
+	W.fire("CHAT_MSG_GUILD", "ding!", "Me")
+	W.fire("CHAT_MSG_GUILD", "ding!", "Me Myself"); W.fire("CHAT_MSG_GUILD", "ding!", "Me Myself-Realm")
 	W.fire("CHAT_MSG_GUILD", SECRET, "Ann-Realm")
 	W.wait(10, true); eq(#W.sent, 0)
 	W.fire("CHAT_MSG_GUILD", "DING 20!!", "Ann-Realm"); W.fire("CHAT_MSG_GUILD", "diiing", "Ann-Realm")
 	W.wait(20, true)
 	eq(#W.sent, 1); fromPool(ns, "ding", W.sent[1].text, "Ann")
+end)
+
+test("first and last names: greets by first name, tells namesakes apart", function()
+	local ns = start(); groupOf("Ann Smith")
+	for _, pool in ipairs({ "groupWelcome", "guildWelcome" }) do
+		for _, phrase in ipairs(ns.DEFAULT_PHRASES[pool]) do assert(not phrase:find("{name}"), phrase) end
+		ns.SetPhrases(pool, "hi {name}") -- players can still add it
+	end
+	join("Ann Smith", "Ann Jones"); W.wait(40)
+	eq(#W.sent, 1); fromPool(ns, "groupWelcome", W.sent[1].text, "Ann")
+	W.sent = {}
+	W.fire("RESURRECT_REQUEST", "Ann Jones"); W.hooks.AcceptResurrect(); W.fire("PLAYER_ALIVE"); W.wait(10)
+	eq(W.sent[1].channel, "PARTY"); fromPool(ns, "resurrect", W.sent[1].text, "Ann")
+	W.sent = {}
+	W.fire("RESURRECT_REQUEST", "Ann Brown"); W.hooks.AcceptResurrect(); W.fire("PLAYER_ALIVE"); W.wait(10)
+	eq(W.sent[1].channel, "EMOTE"); eq(W.sent[1].target, "Ann Brown")
+	W.sent = {}
+	W.fire("CHAT_MSG_SYSTEM", "Dan Hill has joined the guild."); W.fire("CHAT_MSG_GUILD", "ding", "Me Other"); W.wait(20, true)
+	eq(#W.sent, 2); fromPool(ns, "guildWelcome", W.sent[1].text, "Dan"); fromPool(ns, "ding", W.sent[2].text, "Me")
+end)
+
+test("hellos and welcomes never address everyone", function()
+	local ns = start()
+	for _, pool in ipairs({ "groupHello", "groupWelcome", "guildWelcome", "guildMorning", "guildAfternoon", "guildEvening", "guildNight" }) do
+		for _, phrase in ipairs(ns.DEFAULT_PHRASES[pool]) do
+			assert(not (phrase:find("every") or phrase:find("%f[%a]all%f[%A]")), phrase)
+		end
+	end
 end)
 
 test("guild joins and achievements", function()
