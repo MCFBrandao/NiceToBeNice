@@ -215,7 +215,7 @@ local function buildWordsPage(panel, goBack)
 		moment = newMoment
 		title:SetText(moment.text)
 		hint:SetText("The addon says one of these lines, picked at random. Write one per line."
-			.. (moment.named and "\nWhere you write {name}, it says the player's name." or ""))
+			.. (moment.named and "\nWhere you write {name}, it says the player's first name." or ""))
 		local hasTabs = #moment.pools > 1
 		for i, tab in ipairs(tabs) do
 			tab:SetShown(hasTabs)

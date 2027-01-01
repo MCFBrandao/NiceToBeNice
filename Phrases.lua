@@ -1,33 +1,28 @@
 local _, ns = ...
 
--- Built-in phrases. {name} becomes the player's name; when no name is known,
+-- Built-in phrases. {name} becomes the player's first name; when no name is known,
 -- only phrases without {name} are used.
 --
 -- Guild phrases must never contain "ding": two players running the addon would
 -- keep congratulating each other. The options panel enforces this as well.
 ns.DEFAULT_PHRASES = {
 	guildMorning = {
-		"good morning all", "morning everyone", "morning guild :)",
-		"hey all, good morning", "morning! hope everyone's doing well",
+		"good morning", "morning", "morning :)", "hey, good morning", "hi, good morning",
 	},
 	guildAfternoon = {
-		"good afternoon all", "afternoon everyone", "hey guild, good afternoon",
-		"afternoon all :)", "hi all, hope the day's going well",
+		"good afternoon", "afternoon", "afternoon :)", "hey, good afternoon", "hi, hope the day's going well",
 	},
 	guildEvening = {
-		"good evening all", "evening everyone", "evening guild :)",
-		"hey all, good evening", "hi all, hope you had a good day",
+		"good evening", "evening", "evening :)", "hey, good evening", "hi, hope you had a good day",
 	},
 	guildNight = {
-		"hey all, late one tonight", "hi night owls", "hey everyone :)",
-		"hello to whoever's still up", "hi all",
+		"hey, late one tonight", "hi, anyone still up?", "hey :)", "hi",
 	},
 	groupHello = {
-		"hi", "hey", "howdy", "hi all", "hey everyone", "hello :)", "heya", "hey hey",
+		"hi", "hey", "howdy", "hello", "heya", "hey :)", "hi there",
 	},
 	groupWelcome = {
-		"welcome {name}", "hey {name}", "hi {name}, welcome", "howdy {name}",
-		"welcome!", "hey, welcome :)", "hi there, welcome",
+		"hey {name}", "hi {name}", "welcome {name}", "heya {name}", "hey, welcome", "hi, welcome :)", "hey :)",
 	},
 	wipe = {
 		"no worries, we got this", "all good, next one's ours", "close one, let's go again",
@@ -51,8 +46,7 @@ ns.DEFAULT_PHRASES = {
 		"grats!", "oh nice, gz",
 	},
 	guildWelcome = {
-		"welcome {name}!", "welcome to the guild {name}", "hey {name}, welcome :)",
-		"welcome aboard {name}", "welcome!", "hi and welcome :)",
+		"welcome {name}", "hey {name}, welcome", "hi {name} :)", "hey {name}", "welcome :)", "hey, welcome",
 	},
 }
 

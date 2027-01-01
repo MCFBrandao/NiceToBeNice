@@ -80,34 +80,28 @@ end
 local function readRoster()
 	local names, complete = {}, true
 	eachMember(function(unit)
-		local name, realm = UnitName(unit)
-		name, realm = Clean(name), Clean(realm)
+		local name, lastName = UnitName(unit)
+		name, lastName = Clean(name), Clean(lastName)
 		if not name or name == UNKNOWNOBJECT then
 			complete = false
 		else
-			names[(realm and realm ~= "") and (name .. "-" .. realm) or name] = true
+			names[ns.NameKey(name, lastName)] = true
 		end
 	end)
 	return names, complete
 end
 
-local function joinedNames(list)
-	if #list == 1 then return list[1] end
-	if #list == 2 then return list[1] .. " and " .. list[2] end
-	return "everyone"
-end
-
 local function welcome(names)
-	-- People who join close together share one message.
+	-- People who join close together share one message, which names nobody.
 	local entry = ns.FindQueued("groupWelcome")
 	if entry and entry.names then
 		for _, name in ipairs(names) do entry.names[#entry.names + 1] = name end
-		entry.name = joinedNames(entry.names)
+		entry.name = nil
 		return
 	end
 	entry = ns.Say("groupWelcome", {
 		where = "GROUP",
-		name = joinedNames(names),
+		name = #names == 1 and names[1] or nil,
 		notBefore = lastWelcome + 30,
 		onSent = function() lastWelcome = GetTime() end,
 	})
@@ -143,7 +137,7 @@ function scanRoster()
 	local newcomers = {}
 	for name in pairs(names) do
 		if not known[name] and now >= settleUntil and firstTime("welcome:" .. name, 600) then
-			newcomers[#newcomers + 1] = ns.ShortName(name)
+			newcomers[#newcomers + 1] = ns.FirstName(name)
 		end
 	end
 	if complete or now < settleUntil then
@@ -256,9 +250,9 @@ if AcceptResurrect then
 end
 
 local function isGroupMember(name)
-	if known[name] then return true end
-	for member in pairs(known) do
-		if ns.ShortName(member) == name then return true end
+	if known[ns.NameKey(name)] then return true end
+	for member in pairs(known) do -- in case the game only gave a first name
+		if ns.FirstName(member) == name then return true end
 	end
 	return false
 end
@@ -268,7 +262,7 @@ local function onAlive()
 	local name = acceptedOffer.name
 	acceptedOffer = nil
 	if IsInGroup() and (not name or isGroupMember(name)) then
-		ns.Say("resurrect", { where = "GROUP", name = ns.ShortName(name), keepFor = 300 })
+		ns.Say("resurrect", { where = "GROUP", name = ns.FirstName(name), keepFor = 300 })
 	elseif name then
 		-- Strangers can't see group chat, so they get the game's own /thank.
 		ns.Say("resurrect", { where = "EMOTE", emote = "THANK", target = name })
@@ -283,7 +277,7 @@ ns.On("PLAYER_DEAD", function() offer, acceptedOffer = nil, nil end)
 local function congratulate(moment, sender)
 	if not sender or ns.IsMe(sender) then return end
 	if firstTime(moment .. ":" .. sender, 60) then
-		ns.Say(moment, { where = "GUILD", name = ns.ShortName(sender), keepFor = 300 })
+		ns.Say(moment, { where = "GUILD", name = ns.FirstName(sender), keepFor = 300 })
 	end
 end
 
@@ -305,6 +299,6 @@ ns.On("CHAT_MSG_SYSTEM", function(text)
 	text = Clean(text)
 	local name = joinPattern and text and text:match(joinPattern)
 	if name and not ns.IsMe(name) and firstTime("guildWelcome:" .. name, 60) then
-		ns.Say("guildWelcome", { where = "GUILD", name = ns.ShortName(name), keepFor = 300 })
+		ns.Say("guildWelcome", { where = "GUILD", name = ns.FirstName(name), keepFor = 300 })
 	end
 end)

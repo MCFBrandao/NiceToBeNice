@@ -3,6 +3,9 @@
 ## 0.1.4
 
 - If a player outside your group resurrects you, the addon now uses the /thank emote on them instead of a whisper.
+- Hellos and welcomes are shorter and more low-key, and no longer address "everyone" or "all".
+- Players are called by their first name only. When several join at once, the welcome names nobody.
+- Fixed the addon not recognizing you and your group members by their first and last names. It could congratulate you on your own "ding".
 
 ## 0.1.3
 

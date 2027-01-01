@@ -38,12 +38,26 @@ function ns.Debug(text)
 	if ns.db and ns.db.debug then ns.Print("|cff999999" .. text .. "|r") end
 end
 
-function ns.ShortName(name)
-	return name and name:match("^[^%-]+")
+-- Characters in Forever have a first and a last name. UnitName returns them as
+-- two values, while chat and other events give one text, such as "Ann Smith".
+
+function ns.FirstName(name)
+	return name and name:match("^[^%-%s]+")
+end
+
+-- One spelling for every form, to compare names: "Ann Smith", "Ann-Smith" and
+-- "Ann Smith-Realm" all become "Ann Smith".
+function ns.NameKey(name, lastName)
+	if lastName and lastName ~= "" then name = name .. " " .. lastName end
+	local first, last = name:match("^([^%-%s]+)[%-%s]+([^%-%s]+)")
+	return first and (first .. " " .. last) or name
 end
 
 function ns.IsMe(name)
-	return name ~= nil and ns.ShortName(name) == ns.Clean((UnitName("player")))
+	local first, last = UnitName("player")
+	first, last = ns.Clean(first), ns.Clean(last)
+	if not name or not first then return false end
+	return name == first or ns.NameKey(name) == ns.NameKey(first, last)
 end
 
 function ns.IsEnabled(momentKey)
