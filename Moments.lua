@@ -234,34 +234,38 @@ ns.On("ENCOUNTER_END", function(encounterID, encounterName, _, _, success)
 	end
 end)
 
--- Resurrection --------------------------------------------------------------
+-- Resurrection and summons --------------------------------------------------
 
-local offer          -- { name = who offered the last resurrection }
-local acceptedOffer  -- the offer the player accepted, until they are alive
+-- Accepting either one is noticed from what happens next. Hooking the game's own
+-- accept functions is avoided on purpose: other addon authors found that such
+-- hooks can break the accept button in Forever.
+
+-- The unit of a group member, by full name or, if that is all the game gave, by
+-- first name.
+local function findMember(name)
+	local found
+	eachMember(function(unit)
+		local first, last = UnitName(unit)
+		first, last = Clean(first), Clean(last)
+		if first and (name == first or ns.NameKey(name) == ns.NameKey(first, last)) then
+			found = found or unit
+		end
+	end)
+	return found
+end
+
+local offer -- { name = who offered the last resurrection, expiresAt }
 
 ns.On("RESURRECT_REQUEST", function(name)
-	offer = { name = Clean(name) }
+	offer = { name = Clean(name), expiresAt = GetTime() + 90 }
 end)
 
-if AcceptResurrect then
-	hooksecurefunc("AcceptResurrect", function()
-		acceptedOffer, offer = offer, nil
-	end)
-end
-
-local function isGroupMember(name)
-	if known[ns.NameKey(name)] then return true end
-	for member in pairs(known) do -- in case the game only gave a first name
-		if ns.FirstName(member) == name then return true end
-	end
-	return false
-end
-
 local function onAlive()
-	if not acceptedOffer or Clean(UnitIsDeadOrGhost("player")) then return end
-	local name = acceptedOffer.name
-	acceptedOffer = nil
-	if IsInGroup() and (not name or isGroupMember(name)) then
+	if not offer or Clean(UnitIsDeadOrGhost("player")) then return end
+	local name, expired = offer.name, GetTime() > offer.expiresAt
+	offer = nil
+	if expired then return end
+	if IsInGroup() and (not name or findMember(name)) then
 		ns.Say("resurrect", { where = "GROUP", name = ns.FirstName(name), keepFor = 300 })
 	elseif name then
 		-- Strangers can't see group chat, so they get the game's own /thank.
@@ -270,7 +274,65 @@ local function onAlive()
 end
 ns.On("PLAYER_ALIVE", onAlive)
 ns.On("PLAYER_UNGHOST", onAlive)
-ns.On("PLAYER_DEAD", function() offer, acceptedOffer = nil, nil end)
+ns.On("PLAYER_DEAD", function() offer = nil end)
+
+-- True when the player is near enough to see this group member.
+local function isNear(name)
+	local unit = findMember(name)
+	return unit ~= nil and Clean(UnitIsVisible(unit)) == true
+end
+
+local summoner -- who the player may be on the way to
+
+-- The summon worked once the summoner, who was far away, is close by.
+local function watchForArrival(name, checksLeft)
+	if summoner ~= name then return end
+	if isNear(name) then
+		summoner = nil
+		ns.Say("summon", { where = "EMOTE", emote = "THANK", target = name })
+	elseif checksLeft > 0 then
+		C_Timer.After(2, function() watchForArrival(name, checksLeft - 1) end)
+	else
+		summoner = nil
+	end
+end
+
+ns.On("CONFIRM_SUMMON", function()
+	local name = C_SummonInfo and Clean(C_SummonInfo.GetSummonConfirmSummoner())
+	if not name or name == summoner or isNear(name) then return end
+	summoner = name
+	watchForArrival(name, 65) -- a summon can be accepted for two minutes
+end)
+
+-- Level-ups in the group ----------------------------------------------------
+
+local levels = {} -- [name] = the last level seen
+
+local function readLevel(unit)
+	local first, last = UnitName(unit)
+	first, last = Clean(first), Clean(last)
+	local level = Clean(UnitLevel(unit))
+	if not first or first == UNKNOWNOBJECT or not level or level <= 0 then return end
+	local name = ns.NameKey(first, last)
+	local before = levels[name]
+	levels[name] = level
+	return name, before, level
+end
+
+ns.On("GROUP_ROSTER_UPDATE", function()
+	if IsInGroup() then eachMember(readLevel) else levels = {} end
+end)
+
+-- This also fires when a level merely becomes known, such as for a new member.
+ns.On("UNIT_LEVEL", function(unit)
+	unit = Clean(unit)
+	if not unit or not (unit:match("^party%d+$") or unit:match("^raid%d+$")) then return end
+	if Clean(UnitIsUnit(unit, "player")) then return end
+	local name, before, level = readLevel(unit)
+	if name and before and level > before and firstTime("groupDing:" .. name, 60) then
+		ns.Say("groupDing", { where = "GROUP", name = ns.FirstName(name) })
+	end
+end)
 
 -- Guild chat ----------------------------------------------------------------
 

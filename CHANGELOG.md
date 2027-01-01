@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5
+
+- New: thanks whoever summons you, with the /thank emote.
+- New: congratulates group members who level up, without them having to say "ding".
+- New: quiet mode. One click in the options, or /ntbn quiet, stops all messages for an hour.
+- Noticing that you were resurrected no longer hooks the game's accept button, which could cause trouble in Forever.
+
 ## 0.1.4
 
 - If a player outside your group resurrects you, the addon now uses the /thank emote on them instead of a whisper.

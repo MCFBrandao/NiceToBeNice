@@ -52,6 +52,11 @@ local function buildListPage(panel, openWords)
 	masterText:SetPoint("LEFT", master, "RIGHT", 4, 0)
 	masterText:SetText("Say nice things for me")
 
+	local quiet = button(page, 130, "Quiet for an hour")
+	quiet:SetPoint("TOPRIGHT", -16, -14)
+	local quietText = label(page, "GameFontHighlight")
+	quietText:SetPoint("RIGHT", quiet, "LEFT", -10, 0)
+
 	local list = CreateFrame("Frame", nil, page)
 	list:SetPoint("TOPLEFT", 14, -50)
 	list:SetPoint("BOTTOMRIGHT", -16, 0)
@@ -59,14 +64,20 @@ local function buildListPage(panel, openWords)
 	local rows = {}
 	local function refresh()
 		master:SetChecked(ns.db.enabled)
-		list:SetAlpha(ns.db.enabled and 1 or 0.45)
+		local quietUntil = ns.QuietUntil()
+		quiet:SetText(quietUntil and "End quiet" or "Quiet for an hour")
+		quietText:SetText(quietUntil and ("Quiet until " .. date("%H:%M", quietUntil)) or "")
+		list:SetAlpha(ns.db.enabled and not quietUntil and 1 or 0.45)
 		for _, row in ipairs(rows) do
 			local on = ns.db.moments[row.moment.key] ~= false
 			local shade = on and 1 or 0.5
 			row.box:SetChecked(on)
 			row.text:SetTextColor(shade, shade, shade)
-			local pool = row.moment.key == "guildHello" and ns.GuildHelloPool() or row.moment.key
-			local sample = ns.GetPhrases(pool)[1]:gsub("{name}", "Thrall")
+			local sample = "you thank Thrall with /thank"
+			if not row.moment.emote then
+				local pool = row.moment.key == "guildHello" and ns.GuildHelloPool() or row.moment.key
+				sample = ns.GetPhrases(pool)[1]:gsub("{name}", "Thrall")
+			end
 			row.sample:SetText("Example: " .. sample .. (row.moment.aside or ""))
 		end
 	end
@@ -91,9 +102,11 @@ local function buildListPage(panel, openWords)
 				row.text:SetText(moment.text)
 				row.sample = label(list, "GameFontDisableSmall")
 				row.sample:SetPoint("TOPLEFT", 32, y - 19)
-				local change = button(list, 110, "Change words")
-				change:SetPoint("TOPRIGHT", 0, y - 3)
-				change:SetScript("OnClick", function() openWords(moment) end)
+				if not moment.emote then
+					local change = button(list, 110, "Change words")
+					change:SetPoint("TOPRIGHT", 0, y - 3)
+					change:SetScript("OnClick", function() openWords(moment) end)
+				end
 				rows[#rows + 1] = row
 				y = y - ROW_HEIGHT
 			end
@@ -103,6 +116,10 @@ local function buildListPage(panel, openWords)
 	addSection("In my group", false)
 	addSection("In guild chat (sent when you next press a key)", true)
 
+	quiet:SetScript("OnClick", function()
+		ns.SetQuiet(not ns.QuietUntil())
+		refresh()
+	end)
 	master:SetScript("OnClick", function(self)
 		ns.db.enabled = self:GetChecked() and true or false
 		refresh()
@@ -279,13 +296,19 @@ local commands = {}
 function commands.on() ns.db.enabled = true; ns.Print("on.") end
 function commands.off() ns.db.enabled = false; ns.Print("off.") end
 
+function commands.quiet()
+	ns.SetQuiet(not ns.QuietUntil())
+	local quietUntil = ns.QuietUntil()
+	ns.Print(quietUntil and ("quiet until " .. date("%H:%M", quietUntil) .. ".") or "no longer quiet.")
+end
+
 function commands.debug()
 	ns.db.debug = not ns.db.debug
 	ns.Print("debug messages " .. (ns.db.debug and "on." or "off."))
 end
 
 function commands.status()
-	ns.Print(ns.db.enabled and "on" or "off")
+	ns.Print((ns.db.enabled and "on" or "off") .. (ns.QuietUntil() and ", but quiet for now" or ""))
 	for _, moment in ipairs(ns.MOMENTS) do
 		print(("  %s: %s"):format(moment.key, ns.db.moments[moment.key] ~= false and "on" or "off"))
 	end
@@ -295,6 +318,7 @@ end
 function commands.test(word)
 	local moment = findMoment(word)
 	if not moment then return ns.Print("use /ntbn test followed by one of: " .. momentNames()) end
+	if moment.emote then return ns.Print("would do: /thank Thrall") end
 	ns.Print("would say: " .. ns.PickPhrase(poolFor(moment), "Thrall"))
 end
 
@@ -302,6 +326,7 @@ end
 function commands.say(word)
 	local moment = findMoment(word)
 	if not moment then return ns.Print("use /ntbn say followed by one of: " .. momentNames()) end
+	if moment.emote then return ns.Print("that one only works when it really happens.") end
 	if moment.guild and not IsInGuild() then return ns.Print("you're not in a guild.") end
 	if not moment.guild and not IsInGroup() then return ns.Print("you're not in a group.") end
 	ns.Say(moment.key, {
@@ -318,5 +343,5 @@ SlashCmdList.NICETOBENICE = function(input)
 		command = "help"
 	end
 	if commands[command] then return commands[command](rest) end
-	ns.Print("/ntbn opens the options. Also: /ntbn on, off, status, debug, test <moment>, say <moment>")
+	ns.Print("/ntbn opens the options. Also: /ntbn on, off, quiet, status, debug, test <moment>, say <moment>")
 end

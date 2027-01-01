@@ -24,6 +24,9 @@ ns.DEFAULT_PHRASES = {
 	groupWelcome = {
 		"welcome", "hey, welcome", "hi, welcome :)", "welcome :)", "hey :)", "hi there",
 	},
+	groupDing = {
+		"grats {name}", "gz {name}", "nice, grats {name}", "grats :)", "gz",
+	},
 	wipe = {
 		"no worries, we got this", "all good, next one's ours", "close one, let's go again",
 		"happens to the best of us", "unlucky, we'll get it", "well, the floor needed cleaning anyway",
@@ -55,12 +58,15 @@ ns.DEFAULT_PHRASES = {
 --   aside  added after the example
 --   named  whether its phrases can use {name}
 --   pools  its lists of phrases, when it has more than one
+--   emote  the game emote it uses instead of phrases
 ns.MOMENTS = {
 	{ key = "groupHello", text = "When I join a group, say hi" },
 	{ key = "groupWelcome", text = "When someone joins my group, welcome them", named = true },
+	{ key = "groupDing", text = "When someone in my group levels up, congratulate them", named = true },
 	{ key = "wipe", text = "When the group wipes, cheer everyone up" },
 	{ key = "resurrect", text = "When someone resurrects me, thank them", named = true,
 		aside = " (or /thank, if they're not in my group)" },
+	{ key = "summon", text = "When someone summons me, thank them", emote = "THANK" },
 	{ key = "lastBoss", text = "When the last boss dies, thank the group" },
 	{ key = "guildHello", text = "When I log in, greet the guild (every 4 hours at most)", guild = true,
 		pools = {
@@ -74,7 +80,7 @@ ns.MOMENTS = {
 
 ns.MOMENT_BY_KEY, ns.GUILD_POOLS = {}, {}
 for _, moment in ipairs(ns.MOMENTS) do
-	moment.pools = moment.pools or { { key = moment.key } }
+	moment.pools = moment.pools or (moment.emote and {} or { { key = moment.key } })
 	ns.MOMENT_BY_KEY[moment.key] = moment
 	for _, pool in ipairs(moment.pools) do
 		if moment.guild then ns.GUILD_POOLS[pool.key] = true end
