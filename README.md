@@ -7,8 +7,10 @@ A World of Warcraft: Forever addon that says the friendly things for you.
 | You log in | Greets your guild by time of day, at most once every 4 hours. A `/reload` doesn't count |
 | You join a group | Says a random hi, hey or howdy |
 | Someone joins your group | Welcomes them |
+| Someone in your group levels up | Congratulates them |
 | The group wipes | Says something encouraging |
 | Someone resurrects you | Thanks them in group chat, or with `/thank` if they're not in your group |
+| Someone summons you | Thanks them with `/thank` |
 | The last boss dies | Thanks the group |
 | A guildmate says "ding" | Congratulates them |
 | A guildmate earns an achievement | Congratulates them, if the game announces it |
@@ -25,6 +27,7 @@ of one message, and saves your changes as you type.
 | Command | What it does |
 |---|---|
 | `/ntbn on`, `/ntbn off` | Switches the whole addon on or off |
+| `/ntbn quiet` | Stops all messages for an hour, or starts them again |
 | `/ntbn status` | Lists what is on |
 | `/ntbn test <moment>` | Shows you an example phrase, without sending it |
 | `/ntbn say <moment>` | Really sends one |
@@ -33,7 +36,8 @@ of one message, and saves your changes as you type.
 If you use EllesmereUI, the options window follows its style, accent color and
 font. Otherwise it looks like the rest of the game's options.
 
-Moments: `guildHello`, `groupHello`, `groupWelcome`, `wipe`, `resurrect`,
+Moments: `guildHello`, `groupHello`, `groupWelcome`, `groupDing`, `wipe`,
+`resurrect`, `summon`,
 `lastBoss`, `ding`, `guildAchievement`, `guildWelcome`.
 
 ## What the game limits

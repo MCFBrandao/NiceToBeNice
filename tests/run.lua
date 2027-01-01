@@ -43,7 +43,7 @@ end
 local function newWorld(saved)
 	W = { now = 1000, timers = {}, sent = {}, registered = {}, unknownEvents = {}, hour = "09",
 		clock = 1800000000, party = {}, dead = {}, guild = "Friends", fromKey = false,
-		blockUnkeyedGuild = true, blocked = 0, hooks = {}, printed = {}, widgets = {} }
+		blockUnkeyedGuild = true, blocked = 0, levels = {}, far = {}, printed = {}, widgets = {} }
 	local env = setmetatable({}, { __index = _G })
 	W.env = env
 	env._G = env
@@ -54,7 +54,7 @@ local function newWorld(saved)
 	env.print = function(t) W.printed[#W.printed + 1] = t end
 	env.issecretvalue = function(v) return v == SECRET end
 	env.GetTime = function() return W.now end
-	env.date = function() return W.hour end
+	env.date = function(f) return f == "%H" and W.hour or "12:34" end
 	env.time = function() return W.clock end
 	env.CreateFrame = function()
 		local w = widget()
@@ -95,8 +95,10 @@ local function newWorld(saved)
 	env.UnitIsUnit = function(a, b) return who(a) == who(b) end
 	env.UnitIsConnected = function() return true end
 	env.UnitIsDeadOrGhost = function(unit) return W.dead[who(unit)] or false end
-	env.AcceptResurrect = function() end
-	env.hooksecurefunc = function(name, f) W.hooks[name] = f end
+	env.UnitLevel = function(unit) return W.levels[who(unit)] or 20 end
+	env.UnitIsVisible = function(unit) return not W.far[who(unit)] end
+	env.C_SummonInfo = { GetSummonConfirmSummoner = function() return W.summoner end }
+	env.hooksecurefunc = function() error("no hooks: they can break the accept button in Forever") end
 	env.C_ChatInfo = {
 		InChatMessagingLockdown = function() return W.lockdown or false end,
 		PerformEmote = function(emote, target)
@@ -309,18 +311,18 @@ end)
 test("resurrection: thanks after accepting, /thank for strangers", function()
 	local ns = start(); groupOf("Ann")
 	W.dead = { Me = true }
-	W.fire("RESURRECT_REQUEST", "Ann"); W.hooks.AcceptResurrect(); W.wait(3); eq(#W.sent, 0)
+	W.fire("RESURRECT_REQUEST", "Ann"); W.wait(3); eq(#W.sent, 0)
 	W.dead = {}; W.fire("PLAYER_ALIVE"); W.wait(10)
 	eq(#W.sent, 1); eq(W.sent[1].channel, "PARTY"); fromPool(ns, "resurrect", W.sent[1].text, "Ann")
 	W.sent = {}
-	W.fire("RESURRECT_REQUEST", "Zed-Realm"); W.hooks.AcceptResurrect(); W.fire("PLAYER_ALIVE"); W.wait(10)
+	W.fire("RESURRECT_REQUEST", "Zed-Realm"); W.fire("PLAYER_ALIVE"); W.wait(10)
 	eq(#W.sent, 1); eq(W.sent[1].channel, "EMOTE"); eq(W.sent[1].text, "THANK"); eq(W.sent[1].target, "Zed-Realm")
 	join(); W.wait(3); W.sent = {}
-	W.fire("RESURRECT_REQUEST", "Zed"); W.hooks.AcceptResurrect(); W.fire("PLAYER_ALIVE"); W.wait(10)
+	W.fire("RESURRECT_REQUEST", "Zed"); W.fire("PLAYER_ALIVE"); W.wait(10)
 	eq(#W.sent, 1, "alone"); eq(W.sent[1].channel, "EMOTE")
 	W.sent = {}
-	W.fire("RESURRECT_REQUEST", "Ann"); W.fire("PLAYER_UNGHOST"); W.wait(10)
-	eq(#W.sent, 0, "declined, ran back")
+	W.fire("RESURRECT_REQUEST", "Ann"); W.wait(100); W.fire("PLAYER_UNGHOST"); W.wait(10)
+	eq(#W.sent, 0, "ran back long after")
 end)
 
 test("ding: congratulates others, not me, not twice, not lookalikes", function()
@@ -346,10 +348,10 @@ test("first and last names: greets by first name, tells namesakes apart", functi
 	join("Ann Smith", "Ann Jones"); W.wait(40)
 	eq(#W.sent, 1); fromPool(ns, "groupWelcome", W.sent[1].text, "Ann")
 	W.sent = {}
-	W.fire("RESURRECT_REQUEST", "Ann Jones"); W.hooks.AcceptResurrect(); W.fire("PLAYER_ALIVE"); W.wait(10)
+	W.fire("RESURRECT_REQUEST", "Ann Jones"); W.fire("PLAYER_ALIVE"); W.wait(10)
 	eq(W.sent[1].channel, "PARTY"); fromPool(ns, "resurrect", W.sent[1].text, "Ann")
 	W.sent = {}
-	W.fire("RESURRECT_REQUEST", "Ann Brown"); W.hooks.AcceptResurrect(); W.fire("PLAYER_ALIVE"); W.wait(10)
+	W.fire("RESURRECT_REQUEST", "Ann Brown"); W.fire("PLAYER_ALIVE"); W.wait(10)
 	eq(W.sent[1].channel, "EMOTE"); eq(W.sent[1].target, "Ann Brown")
 	W.sent = {}
 	W.fire("CHAT_MSG_SYSTEM", "Dan Hill has joined the guild."); W.fire("CHAT_MSG_GUILD", "ding", "Me Other"); W.wait(20, true)
@@ -453,11 +455,11 @@ test("options: editing words saves to the right message", function()
 	end
 	click("Change words", 1); type_("yo\n\nsup")
 	click("Back"); eq(table.concat(ns.GetPhrases("groupHello"), ","), "yo,sup")
-	click("Change words", 6); type_("morning!"); click("Night")
+	click("Change words", 7); type_("morning!"); click("Night")
 	eq(ns.GetPhrases("guildMorning")[1], "morning!"); eq(ns.db.phrases.guildNight, nil)
 	eq(editor.text, table.concat(ns.DEFAULT_PHRASES.guildNight, "\n"), "night words shown")
 	click("Morning"); click("Restore original words"); eq(ns.db.phrases.guildMorning, nil)
-	click("Back"); click("Change words", 7); type_("nice ding\ngz"); click("Back")
+	click("Back"); click("Change words", 8); type_("nice ding\ngz"); click("Back")
 	eq(table.concat(ns.GetPhrases("ding"), ","), "gz")
 end)
 
@@ -468,7 +470,7 @@ test("options: the switches change what is said", function()
 	for _, w in ipairs(W.widgets) do
 		if rawget(w, "checked") ~= nil then boxes[#boxes + 1] = w end
 	end
-	eq(#boxes, 10, "switches")
+	eq(#boxes, 12, "switches")
 	boxes[1].checked = false; boxes[1].scripts.OnClick(boxes[1]); eq(ns.db.enabled, false)
 	boxes[2].checked = false; boxes[2].scripts.OnClick(boxes[2]); eq(ns.db.moments.groupHello, false)
 	eq(ns.db.moments.groupWelcome, nil)
@@ -504,7 +506,7 @@ test("EllesmereUI: every part is skinned, and follows the font and accent", func
 	local ns = start(function(env) S = fakeEllesmere(env, calls) end)
 	eq(calls.name, "NiceToBeNice")
 	calls.run(S); W.panel.scripts.OnShow()
-	eq(calls.Checkbox, 10); eq(calls.Button, 15, "buttons"); eq(calls.Panel, 2)
+	eq(calls.Checkbox, 12); eq(calls.Button, 17, "buttons"); eq(calls.Panel, 2)
 	for _, label in ipairs(ns.optionParts.labels) do eq(label.text.fontPath, S.font, "font") end
 	eq(calls.NiceToBeNiceButtonFont.path, S.font); eq(calls.NiceToBeNiceChosenFont.red, 0.1)
 	S.accent, S.font = { 0.9, 0, 0 }, "Other.ttf"; S.changed()
@@ -517,6 +519,43 @@ test("EllesmereUI: turned off for this addon, nothing changes", function()
 	local ns = start(function(env) fakeEllesmere(env, calls) end)
 	W.panel.scripts.OnShow() -- EllesmereUI never ran the skin
 	eq(calls.Panel, nil); eq(ns.StyleTab, nil)
+end)
+
+test("summons: /thank on arrival, not before, and not when declined", function()
+	start(); groupOf("Ann Smith", "Bob Hill")
+	W.far["Ann Smith"], W.summoner = true, "Ann Smith"
+	W.fire("CONFIRM_SUMMON"); W.fire("CONFIRM_SUMMON"); W.wait(20); eq(#W.sent, 0, "before accepting")
+	W.far = {}; W.wait(10)
+	eq(#W.sent, 1); eq(W.sent[1].channel, "EMOTE"); eq(W.sent[1].target, "Ann Smith")
+	W.sent, W.far = {}, { ["Ann Smith"] = true }
+	W.fire("CONFIRM_SUMMON"); W.wait(150); W.far = {}; W.wait(20); eq(#W.sent, 0, "declined")
+	W.summoner = SECRET; W.fire("CONFIRM_SUMMON"); W.summoner = nil; W.fire("CONFIRM_SUMMON"); W.wait(20)
+	eq(#W.sent, 0, "hidden or no summoner")
+end)
+
+test("group level-ups: one grats, only for a real level-up", function()
+	local ns = start(); W.levels["Ann Smith"] = 20; groupOf("Ann Smith")
+	W.fire("UNIT_LEVEL", "party1"); W.fire("UNIT_LEVEL", "player"); W.fire("UNIT_LEVEL", "target"); W.wait(10)
+	eq(#W.sent, 0, "level only became known")
+	W.levels["Ann Smith"] = 21; W.fire("UNIT_LEVEL", "party1"); W.fire("UNIT_LEVEL", "party1"); W.wait(10)
+	eq(#W.sent, 1); eq(W.sent[1].channel, "PARTY"); fromPool(ns, "groupDing", W.sent[1].text, "Ann")
+	W.wait(60); W.levels["Ann Smith"] = SECRET; W.fire("UNIT_LEVEL", "party1"); W.wait(10); eq(#W.sent, 1, "hidden level")
+	W.levels["Bob"] = 30; join("Ann Smith", "Bob"); W.fire("UNIT_LEVEL", "party2"); W.wait(40)
+	for i = 2, #W.sent do fromPool(ns, "groupWelcome", W.sent[i].text) end
+end)
+
+test("quiet mode: silent for an hour, across a login, then back", function()
+	local ns, env = start(); W.panel.scripts.OnShow()
+	W.fire("CHAT_MSG_GUILD", "ding", "Ann"); W.wait(1)
+	click("Quiet for an hour"); W.wait(20, true); eq(#W.sent, 0, "already waiting")
+	local saved, later = env.NiceToBeNiceDB, W.clock + 3600
+	load(saved); W.clock = later - 1; W.fire("PLAYER_ENTERING_WORLD", false, true); W.wait(10)
+	join("Ann"); W.wait(20); eq(#W.sent, 0, "after a login")
+	load(saved); W.clock = later; W.fire("PLAYER_ENTERING_WORLD", false, true); W.wait(10)
+	join("Ann"); W.wait(20); eq(#W.sent, 1, "an hour later")
+	ns, env = start()
+	env.SlashCmdList.NICETOBENICE("quiet"); eq(ns.IsEnabled("ding"), false)
+	W.panel.scripts.OnShow(); click("End quiet"); eq(ns.IsEnabled("ding"), true)
 end)
 
 local failed = 0

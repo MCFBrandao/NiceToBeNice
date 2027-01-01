@@ -60,8 +60,20 @@ function ns.IsMe(name)
 	return name == first or ns.NameKey(name) == ns.NameKey(first, last)
 end
 
+local QUIET_SECONDS = 60 * 60
+
+-- When quiet mode ends, or nil when it is off. Saved, so it survives a login.
+function ns.QuietUntil()
+	local quietUntil = ns.db.quietUntil
+	return quietUntil and time() < quietUntil and quietUntil or nil
+end
+
+function ns.SetQuiet(on)
+	ns.db.quietUntil = on and time() + QUIET_SECONDS or nil
+end
+
 function ns.IsEnabled(momentKey)
-	return ns.db.enabled and ns.db.moments[momentKey] ~= false
+	return ns.db.enabled and not ns.QuietUntil() and ns.db.moments[momentKey] ~= false
 end
 
 -- Phrases -------------------------------------------------------------------
