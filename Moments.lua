@@ -270,7 +270,8 @@ local function onAlive()
 	if IsInGroup() and (not name or isGroupMember(name)) then
 		ns.Say("resurrect", { where = "GROUP", name = ns.ShortName(name), keepFor = 300 })
 	elseif name then
-		ns.Say("resurrect", { where = "WHISPER", target = name, name = ns.ShortName(name) })
+		-- Strangers can't see group chat, so they get the game's own /thank.
+		ns.Say("resurrect", { where = "EMOTE", emote = "THANK", target = name })
 	end
 end
 ns.On("PLAYER_ALIVE", onAlive)

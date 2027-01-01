@@ -8,7 +8,7 @@ A World of Warcraft: Forever addon that says the friendly things for you.
 | You join a group | Says a random hi, hey or howdy |
 | Someone joins your group | Welcomes them |
 | The group wipes | Says something encouraging |
-| Someone resurrects you | Thanks them |
+| Someone resurrects you | Thanks them in group chat, or with `/thank` if they're not in your group |
 | The last boss dies | Thanks the group |
 | A guildmate says "ding" | Congratulates them |
 | A guildmate earns an achievement | Congratulates them, if the game announces it |

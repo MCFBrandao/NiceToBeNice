@@ -94,7 +94,12 @@ local function newWorld(saved)
 	env.hooksecurefunc = function(name, f) W.hooks[name] = f end
 	env.C_ChatInfo = {
 		InChatMessagingLockdown = function() return W.lockdown or false end,
+		PerformEmote = function(emote, target)
+			W.sent[#W.sent + 1] = { text = emote, channel = "EMOTE", target = target, at = W.now }
+			return true
+		end,
 		SendChatMessage = function(text, channel, _, target)
+			assert(channel ~= "WHISPER", "the addon never whispers")
 			assert(not W.lockdown, "sent during lockdown")
 			if (channel == "GUILD" and W.blockUnkeyedGuild or W.blockAll) and not W.fromKey then
 				W.blocked = W.blocked + 1
@@ -295,7 +300,7 @@ test("a boss that resets with nobody dead is not a wipe", function()
 	eq(#W.sent, 0)
 end)
 
-test("resurrection: thanks after accepting, whispers to strangers", function()
+test("resurrection: thanks after accepting, /thank for strangers", function()
 	local ns = start(); groupOf("Ann")
 	W.dead = { Me = true }
 	W.fire("RESURRECT_REQUEST", "Ann"); W.hooks.AcceptResurrect(); W.wait(3); eq(#W.sent, 0)
@@ -303,7 +308,10 @@ test("resurrection: thanks after accepting, whispers to strangers", function()
 	eq(#W.sent, 1); eq(W.sent[1].channel, "PARTY"); fromPool(ns, "resurrect", W.sent[1].text, "Ann")
 	W.sent = {}
 	W.fire("RESURRECT_REQUEST", "Zed-Realm"); W.hooks.AcceptResurrect(); W.fire("PLAYER_ALIVE"); W.wait(10)
-	eq(W.sent[1].channel, "WHISPER"); eq(W.sent[1].target, "Zed-Realm")
+	eq(#W.sent, 1); eq(W.sent[1].channel, "EMOTE"); eq(W.sent[1].text, "THANK"); eq(W.sent[1].target, "Zed-Realm")
+	join(); W.wait(3); W.sent = {}
+	W.fire("RESURRECT_REQUEST", "Zed"); W.hooks.AcceptResurrect(); W.fire("PLAYER_ALIVE"); W.wait(10)
+	eq(#W.sent, 1, "alone"); eq(W.sent[1].channel, "EMOTE")
 	W.sent = {}
 	W.fire("RESURRECT_REQUEST", "Ann"); W.fire("PLAYER_UNGHOST"); W.wait(10)
 	eq(#W.sent, 0, "declined, ran back")

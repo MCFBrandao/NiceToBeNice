@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- If a player outside your group resurrects you, the addon now uses the /thank emote on them instead of a whisper.
+
 ## 0.1.3
 
 - If you use EllesmereUI, the options window now matches it, with your accent color and your font. You can turn that off for this addon in EllesmereUI's own options.

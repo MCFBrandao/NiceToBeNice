@@ -28,14 +28,21 @@ local function inLockdown()
 	return check ~= nil and check() == true
 end
 
-local function sendChat(text, chatType, target)
+local function sendChat(text, chatType)
 	local send = C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
-	send(text, chatType, nil, target)
+	send(text, chatType)
+end
+
+-- One of the game's own emotes, such as /thank, aimed at a player. Forever asks
+-- for a key press for /say, /yell and written emotes, but not for these.
+local function performEmote(emote, target)
+	local perform = C_ChatInfo and C_ChatInfo.PerformEmote or DoEmote
+	perform(emote, target)
 end
 
 local function channelFor(entry)
 	if entry.where == "GUILD" then return IsInGuild() and "GUILD" or nil end
-	if entry.where == "WHISPER" then return "WHISPER" end
+	if entry.where == "EMOTE" then return "EMOTE" end
 	return groupChannel()
 end
 
@@ -56,14 +63,23 @@ local function sendAt(index)
 	local entry = removeAt(index)
 	local channel = channelFor(entry)
 	if not channel or not (entry.forced or ns.IsEnabled(entry.moment)) then return end
-	local pool = type(entry.pool) == "function" and entry.pool() or entry.pool
-	local text = ns.PickPhrase(pool, entry.name)
-	if not text then return end
+	local text
+	if entry.emote then
+		text = entry.emote .. " " .. entry.target
+	else
+		local pool = type(entry.pool) == "function" and entry.pool() or entry.pool
+		text = ns.PickPhrase(pool, entry.name)
+		if not text then return end
+	end
 	lastSentAt = GetTime()
 	lastSent = entry
 	entry.sentAt = lastSentAt
 	ns.Debug(("sending to %s: %s"):format(channel, text))
-	sendChat(text:sub(1, 255), channel, entry.target)
+	if entry.emote then
+		performEmote(entry.emote, entry.target)
+	else
+		sendChat(text:sub(1, 255), channel)
+	end
 	if entry.onSent then
 		-- A refused message is only reported afterwards, so wait before counting it.
 		C_Timer.After(1.5, function()
@@ -124,7 +140,7 @@ local function enqueue(entry)
 	ticker = ticker or C_Timer.NewTicker(0.5, tick)
 end
 
--- options: where ("GROUP", "GUILD" or "WHISPER"), pool, name, target,
+-- options: where ("GROUP", "GUILD" or "EMOTE"), pool and name, or emote and target,
 -- keepFor (seconds until it is dropped), notBefore, forced, onSent
 function ns.Say(moment, options)
 	if not (options.forced or ns.IsEnabled(moment)) then return end
@@ -135,6 +151,7 @@ function ns.Say(moment, options)
 		where = options.where,
 		pool = options.pool or moment,
 		name = options.name,
+		emote = options.emote,
 		target = options.target,
 		forced = options.forced,
 		onSent = options.onSent,

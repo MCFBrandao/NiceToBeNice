@@ -58,13 +58,15 @@ ns.DEFAULT_PHRASES = {
 
 -- One entry per on/off switch, in the order the options window lists them.
 --   text   the sentence next to the switch
+--   aside  added after the example
 --   named  whether its phrases can use {name}
 --   pools  its lists of phrases, when it has more than one
 ns.MOMENTS = {
 	{ key = "groupHello", text = "When I join a group, say hi" },
 	{ key = "groupWelcome", text = "When someone joins my group, welcome them", named = true },
 	{ key = "wipe", text = "When the group wipes, cheer everyone up" },
-	{ key = "resurrect", text = "When someone resurrects me, thank them", named = true },
+	{ key = "resurrect", text = "When someone resurrects me, thank them", named = true,
+		aside = " (or /thank, if they're not in my group)" },
 	{ key = "lastBoss", text = "When the last boss dies, thank the group" },
 	{ key = "guildHello", text = "When I log in, greet the guild (every 4 hours at most)", guild = true,
 		pools = {

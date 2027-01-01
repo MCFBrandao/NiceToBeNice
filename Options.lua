@@ -67,7 +67,7 @@ local function buildListPage(panel, openWords)
 			row.text:SetTextColor(shade, shade, shade)
 			local pool = row.moment.key == "guildHello" and ns.GuildHelloPool() or row.moment.key
 			local sample = ns.GetPhrases(pool)[1]:gsub("{name}", "Thrall")
-			row.sample:SetText("Example: " .. sample)
+			row.sample:SetText("Example: " .. sample .. (row.moment.aside or ""))
 		end
 	end
 
