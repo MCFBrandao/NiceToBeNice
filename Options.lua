@@ -42,6 +42,17 @@ local function fullPage(panel)
 	return page
 end
 
+-- What a moment does, such as '/wave, or "hi" in chat'.
+function ns.Example(moment)
+	local emote = moment.emotes and "/" .. moment.emotes[1]:lower()
+	if moment.silent then return emote end
+	local pool = moment.key == "guildHello" and ns.GuildHelloPool() or moment.key
+	local phrase = ns.GetPhrases(pool)[1]:gsub("{name}", "Thrall")
+	if not emote then return phrase end
+	if moment.guild then return phrase .. " (or " .. emote .. ", if they're in my group and near me)" end
+	return emote .. ", or in chat if nobody is near: " .. phrase
+end
+
 -- Page 1: the switches. Returns the page and a function that updates it.
 local function buildListPage(panel, openWords)
 	local page = fullPage(panel)
@@ -73,12 +84,7 @@ local function buildListPage(panel, openWords)
 			local shade = on and 1 or 0.5
 			row.box:SetChecked(on)
 			row.text:SetTextColor(shade, shade, shade)
-			local sample = "you thank Thrall with /thank"
-			if not row.moment.emote then
-				local pool = row.moment.key == "guildHello" and ns.GuildHelloPool() or row.moment.key
-				sample = ns.GetPhrases(pool)[1]:gsub("{name}", "Thrall")
-			end
-			row.sample:SetText("Example: " .. sample .. (row.moment.aside or ""))
+			row.sample:SetText("Example: " .. ns.Example(row.moment))
 		end
 	end
 
@@ -102,7 +108,7 @@ local function buildListPage(panel, openWords)
 				row.text:SetText(moment.text)
 				row.sample = label(list, "GameFontDisableSmall")
 				row.sample:SetPoint("TOPLEFT", 32, y - 19)
-				if not moment.emote then
+				if not moment.silent then
 					local change = button(list, 110, "Change words")
 					change:SetPoint("TOPRIGHT", 0, y - 3)
 					change:SetScript("OnClick", function() openWords(moment) end)
@@ -231,7 +237,8 @@ local function buildWordsPage(panel, goBack)
 	return page, function(newMoment)
 		moment = newMoment
 		title:SetText(moment.text)
-		hint:SetText("The addon says one of these lines, picked at random. Write one per line."
+		hint:SetText((moment.emotes and "When it can't use an emote, it" or "The addon")
+			.. " says one of these lines, picked at random. Write one per line."
 			.. (moment.named and "\nWhere you write {name}, it says the player's first name." or ""))
 		local hasTabs = #moment.pools > 1
 		for i, tab in ipairs(tabs) do
@@ -318,21 +325,21 @@ end
 function commands.test(word)
 	local moment = findMoment(word)
 	if not moment then return ns.Print("use /ntbn test followed by one of: " .. momentNames()) end
-	if moment.emote then return ns.Print("would do: /thank Thrall") end
-	ns.Print("would say: " .. ns.PickPhrase(poolFor(moment), "Thrall"))
+	if moment.emotes then ns.Print("with an emote: /" .. moment.emotes[1]:lower()) end
+	if not moment.silent then ns.Print("in chat: " .. ns.PickPhrase(poolFor(moment), "Thrall")) end
 end
 
--- Really sends a phrase, through the same queue as the automatic ones.
+-- Really does it, emote or phrase, through the same queue as the automatic ones.
 function commands.say(word)
 	local moment = findMoment(word)
 	if not moment then return ns.Print("use /ntbn say followed by one of: " .. momentNames()) end
-	if moment.emote then return ns.Print("that one only works when it really happens.") end
+	if moment.silent then return ns.Print("that one only works when it really happens.") end
 	if moment.guild and not IsInGuild() then return ns.Print("you're not in a guild.") end
 	if not moment.guild and not IsInGroup() then return ns.Print("you're not in a group.") end
 	ns.Say(moment.key, {
 		where = moment.guild and "GUILD" or "GROUP", pool = poolFor(moment), forced = true,
 	})
-	ns.Print("on its way" .. (moment.guild and ", with a key press in a few seconds." or "."))
+	ns.Print("on its way" .. (moment.guild and ", with a key press in about 10 seconds." or "."))
 end
 
 SLASH_NICETOBENICE1, SLASH_NICETOBENICE2 = "/ntbn", "/nicetobenice"

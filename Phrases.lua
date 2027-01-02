@@ -55,32 +55,41 @@ ns.DEFAULT_PHRASES = {
 
 -- One entry per on/off switch, in the order the options window lists them.
 --   text   the sentence next to the switch
---   aside  added after the example
 --   named  whether its phrases can use {name}
 --   pools  its lists of phrases, when it has more than one
---   emote  the game emote it uses instead of phrases
+--   emotes the game's emotes for it, one picked at random. They come before
+--          phrases, whenever the players it is for are near enough to see one.
+--          A wipe has none: you're dead, and no emote says "we'll get it".
+--   aimed  the emote is aimed at the player it is for, which shows their name
+--   silent it only happens next to that player, so it needs no phrases
 ns.MOMENTS = {
-	{ key = "groupHello", text = "When I join a group, say hi" },
-	{ key = "groupWelcome", text = "When someone joins my group, welcome them", named = true },
-	{ key = "groupDing", text = "When someone in my group levels up, congratulate them", named = true },
+	{ key = "groupHello", text = "When I join a group, say hi", emotes = { "WAVE" } },
+	{ key = "groupWelcome", text = "When someone joins my group, welcome them", named = true, emotes = { "WAVE" } },
+	{ key = "groupDing", text = "When someone in my group levels up, congratulate them", named = true,
+		emotes = { "CONGRATULATE" }, aimed = true },
 	{ key = "wipe", text = "When the group wipes, cheer everyone up" },
 	{ key = "resurrect", text = "When someone resurrects me, thank them", named = true,
-		aside = " (or /thank, if they're not in my group)" },
-	{ key = "summon", text = "When someone summons me, thank them", emote = "THANK" },
-	{ key = "lastBoss", text = "When the last boss dies, thank the group" },
+		emotes = { "THANK" }, aimed = true },
+	{ key = "summon", text = "When someone summons me, thank them", silent = true,
+		emotes = { "THANK" }, aimed = true },
+	{ key = "lastBoss", text = "When the last boss dies, thank the group",
+		emotes = { "THANK", "CHEER", "APPLAUD" } },
 	{ key = "guildHello", text = "When I log in, greet the guild (every 4 hours at most)", guild = true,
 		pools = {
 			{ key = "guildMorning", label = "Morning" }, { key = "guildAfternoon", label = "Afternoon" },
 			{ key = "guildEvening", label = "Evening" }, { key = "guildNight", label = "Night" },
 		} },
-	{ key = "ding", text = "When a guildmate says \"ding\", congratulate them", guild = true, named = true },
-	{ key = "guildAchievement", text = "When a guildmate earns an achievement, congratulate them", guild = true, named = true },
-	{ key = "guildWelcome", text = "When someone joins the guild, welcome them", guild = true, named = true },
+	{ key = "ding", text = "When a guildmate says \"ding\", congratulate them", guild = true, named = true,
+		emotes = { "CONGRATULATE" }, aimed = true },
+	{ key = "guildAchievement", text = "When a guildmate earns an achievement, congratulate them", guild = true, named = true,
+		emotes = { "CONGRATULATE" }, aimed = true },
+	{ key = "guildWelcome", text = "When someone joins the guild, welcome them", guild = true, named = true,
+		emotes = { "WAVE" } },
 }
 
 ns.MOMENT_BY_KEY, ns.GUILD_POOLS = {}, {}
 for _, moment in ipairs(ns.MOMENTS) do
-	moment.pools = moment.pools or (moment.emote and {} or { { key = moment.key } })
+	moment.pools = moment.pools or (moment.silent and {} or { { key = moment.key } })
 	ns.MOMENT_BY_KEY[moment.key] = moment
 	for _, pool in ipairs(moment.pools) do
 		if moment.guild then ns.GUILD_POOLS[pool.key] = true end

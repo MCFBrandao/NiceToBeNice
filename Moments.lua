@@ -77,6 +77,44 @@ local function eachMember(visit)
 	end
 end
 
+-- The unit of a group member, by full name or, if that is all the game gave, by
+-- first name.
+local function findMember(name)
+	local found
+	eachMember(function(unit)
+		local first, last = UnitName(unit)
+		first, last = Clean(first), Clean(last)
+		if first and (name == first or ns.NameKey(name) == ns.NameKey(first, last)) then
+			found = found or unit
+		end
+	end)
+	return found
+end
+
+-- Whether this group member is near enough to see an emote, which reaches about
+-- as far as UnitInRange (40 yards). When the game won't tell, being drawn on
+-- screen has to do.
+local function isNear(unit)
+	if UnitInRange then
+		local inRange, checked = UnitInRange(unit)
+		inRange, checked = Clean(inRange), Clean(checked)
+		if checked and inRange ~= nil then return inRange end
+	end
+	return Clean(UnitIsVisible(unit)) == true
+end
+
+-- The unit of a group member who is near, or nil.
+function ns.NearMember(name)
+	local unit = findMember(name)
+	return unit and isNear(unit) and unit or nil
+end
+
+function ns.AnyoneNear()
+	local near = false
+	eachMember(function(unit) near = near or isNear(unit) end)
+	return near
+end
+
 local function readRoster()
 	local names, complete = {}, true
 	eachMember(function(unit)
@@ -94,18 +132,16 @@ end
 local function welcome(names)
 	-- People who join close together share one message, which names nobody.
 	local entry = ns.FindQueued("groupWelcome")
-	if entry and entry.names then
-		for _, name in ipairs(names) do entry.names[#entry.names + 1] = name end
-		entry.name = nil
+	if entry and entry.people then
+		for _, name in ipairs(names) do entry.people[#entry.people + 1] = name end
 		return
 	end
-	entry = ns.Say("groupWelcome", {
+	ns.Say("groupWelcome", {
 		where = "GROUP",
-		name = #names == 1 and names[1] or nil,
+		people = names,
 		notBefore = lastWelcome + 30,
 		onSent = function() lastWelcome = GetTime() end,
 	})
-	if entry then entry.names = names end
 end
 
 function scanRoster()
@@ -137,7 +173,7 @@ function scanRoster()
 	local newcomers = {}
 	for name in pairs(names) do
 		if not known[name] and now >= settleUntil and firstTime("welcome:" .. name, 600) then
-			newcomers[#newcomers + 1] = ns.FirstName(name)
+			newcomers[#newcomers + 1] = name
 		end
 	end
 	if complete or now < settleUntil then
@@ -240,20 +276,6 @@ end)
 -- accept functions is avoided on purpose: other addon authors found that such
 -- hooks can break the accept button in Forever.
 
--- The unit of a group member, by full name or, if that is all the game gave, by
--- first name.
-local function findMember(name)
-	local found
-	eachMember(function(unit)
-		local first, last = UnitName(unit)
-		first, last = Clean(first), Clean(last)
-		if first and (name == first or ns.NameKey(name) == ns.NameKey(first, last)) then
-			found = found or unit
-		end
-	end)
-	return found
-end
-
 local offer -- { name = who offered the last resurrection, expiresAt }
 
 ns.On("RESURRECT_REQUEST", function(name)
@@ -266,30 +288,24 @@ local function onAlive()
 	offer = nil
 	if expired then return end
 	if IsInGroup() and (not name or findMember(name)) then
-		ns.Say("resurrect", { where = "GROUP", name = ns.FirstName(name), keepFor = 300 })
+		ns.Say("resurrect", { where = "GROUP", people = name and { name }, keepFor = 300 })
 	elseif name then
-		-- Strangers can't see group chat, so they get the game's own /thank.
-		ns.Say("resurrect", { where = "EMOTE", emote = "THANK", target = name })
+		-- Strangers can't see group chat, so for them it is the emote or nothing.
+		ns.Say("resurrect", { stranger = name })
 	end
 end
 ns.On("PLAYER_ALIVE", onAlive)
 ns.On("PLAYER_UNGHOST", onAlive)
 ns.On("PLAYER_DEAD", function() offer = nil end)
 
--- True when the player is near enough to see this group member.
-local function isNear(name)
-	local unit = findMember(name)
-	return unit ~= nil and Clean(UnitIsVisible(unit)) == true
-end
-
 local summoner -- who the player may be on the way to
 
 -- The summon worked once the summoner, who was far away, is close by.
 local function watchForArrival(name, checksLeft)
 	if summoner ~= name then return end
-	if isNear(name) then
+	if ns.NearMember(name) then
 		summoner = nil
-		ns.Say("summon", { where = "EMOTE", emote = "THANK", target = name })
+		ns.Say("summon", { where = "GROUP", people = { name } })
 	elseif checksLeft > 0 then
 		C_Timer.After(2, function() watchForArrival(name, checksLeft - 1) end)
 	else
@@ -299,12 +315,18 @@ end
 
 ns.On("CONFIRM_SUMMON", function()
 	local name = C_SummonInfo and Clean(C_SummonInfo.GetSummonConfirmSummoner())
-	if not name or name == summoner or isNear(name) then return end
+	if not name or name == summoner or ns.NearMember(name) then return end
 	summoner = name
 	watchForArrival(name, 65) -- a summon can be accepted for two minutes
 end)
 
 -- Level-ups in the group ----------------------------------------------------
+
+-- A level-up can be noticed twice: by itself, and because the player says "ding" in
+-- guild chat. True when this one still has to be congratulated.
+local function newLevelUp(moment, name)
+	return ns.IsEnabled(moment) and firstTime("levelUp:" .. ns.NameKey(name), 120)
+end
 
 local levels = {} -- [name] = the last level seen
 
@@ -329,28 +351,27 @@ ns.On("UNIT_LEVEL", function(unit)
 	if not unit or not (unit:match("^party%d+$") or unit:match("^raid%d+$")) then return end
 	if Clean(UnitIsUnit(unit, "player")) then return end
 	local name, before, level = readLevel(unit)
-	if name and before and level > before and firstTime("groupDing:" .. name, 60) then
-		ns.Say("groupDing", { where = "GROUP", name = ns.FirstName(name) })
+	if name and before and level > before and newLevelUp("groupDing", name) then
+		ns.Say("groupDing", { where = "GROUP", people = { name } })
 	end
 end)
 
 -- Guild chat ----------------------------------------------------------------
 
-local function congratulate(moment, sender)
-	if not sender or ns.IsMe(sender) then return end
-	if firstTime(moment .. ":" .. sender, 60) then
-		ns.Say(moment, { where = "GUILD", name = ns.FirstName(sender), keepFor = 300 })
-	end
-end
-
 ns.On("CHAT_MSG_GUILD", function(text, sender)
 	text, sender = Clean(text), Clean(sender)
-	if text and ns.SaysDing(text) then congratulate("ding", sender) end
+	if not text or not sender or ns.IsMe(sender) or not ns.SaysDing(text) then return end
+	if newLevelUp("ding", sender) then
+		ns.Say("ding", { where = "GUILD", people = { sender }, keepFor = 300 })
+	end
 end)
 
 -- Sources disagree on whether Forever sends this one.
 ns.On("CHAT_MSG_GUILD_ACHIEVEMENT", function(_, sender)
-	congratulate("guildAchievement", Clean(sender))
+	sender = Clean(sender)
+	if sender and not ns.IsMe(sender) and firstTime("achievement:" .. sender, 60) then
+		ns.Say("guildAchievement", { where = "GUILD", people = { sender }, keepFor = 300 })
+	end
 end)
 
 -- "%s has joined the guild." turned into a pattern that captures the name.
@@ -361,6 +382,6 @@ ns.On("CHAT_MSG_SYSTEM", function(text)
 	text = Clean(text)
 	local name = joinPattern and text and text:match(joinPattern)
 	if name and not ns.IsMe(name) and firstTime("guildWelcome:" .. name, 60) then
-		ns.Say("guildWelcome", { where = "GUILD", name = ns.FirstName(name), keepFor = 300 })
+		ns.Say("guildWelcome", { where = "GUILD", people = { name }, keepFor = 300 })
 	end
 end)

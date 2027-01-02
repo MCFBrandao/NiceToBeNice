@@ -43,7 +43,7 @@ end
 local function newWorld(saved)
 	W = { now = 1000, timers = {}, sent = {}, registered = {}, unknownEvents = {}, hour = "09",
 		clock = 1800000000, party = {}, dead = {}, guild = "Friends", fromKey = false,
-		blockUnkeyedGuild = true, blocked = 0, levels = {}, far = {}, printed = {}, widgets = {} }
+		blockUnkeyedGuild = true, blocked = 0, levels = {}, near = {}, printed = {}, widgets = {} }
 	local env = setmetatable({}, { __index = _G })
 	W.env = env
 	env._G = env
@@ -96,12 +96,25 @@ local function newWorld(saved)
 	env.UnitIsConnected = function() return true end
 	env.UnitIsDeadOrGhost = function(unit) return W.dead[who(unit)] or false end
 	env.UnitLevel = function(unit) return W.levels[who(unit)] or 20 end
-	env.UnitIsVisible = function(unit) return not W.far[who(unit)] end
+	-- Everybody is far away, unless a test says otherwise.
+	env.UnitIsVisible = function(unit) return W.near[who(unit)] or false end
+	env.UnitInRange = function(unit)
+		if W.rangeUnknown then return false, false end
+		return W.near[who(unit)] or false, true
+	end
 	env.C_SummonInfo = { GetSummonConfirmSummoner = function() return W.summoner end }
 	env.hooksecurefunc = function() error("no hooks: they can break the accept button in Forever") end
 	env.C_ChatInfo = {
 		InChatMessagingLockdown = function() return W.lockdown or false end,
 		PerformEmote = function(emote, target)
+			assert(not W.lockdown, "emote during lockdown")
+			if W.blockAll and not W.fromKey then
+				W.blocked = W.blocked + 1
+				W.fire("ADDON_ACTION_BLOCKED", "NiceToBeNice", "UNKNOWN()")
+				return
+			end
+			assert(target, "an emote without a target goes to whatever is selected")
+			target = target:match("^party%d") and who(target) or target
 			W.sent[#W.sent + 1] = { text = emote, channel = "EMOTE", target = target, at = W.now }
 			return true
 		end,
@@ -312,16 +325,16 @@ test("resurrection: thanks after accepting, /thank for strangers", function()
 	local ns = start(); groupOf("Ann")
 	W.dead = { Me = true }
 	W.fire("RESURRECT_REQUEST", "Ann"); W.wait(3); eq(#W.sent, 0)
-	W.dead = {}; W.fire("PLAYER_ALIVE"); W.wait(10)
+	W.dead = {}; W.fire("PLAYER_ALIVE"); W.wait(15)
 	eq(#W.sent, 1); eq(W.sent[1].channel, "PARTY"); fromPool(ns, "resurrect", W.sent[1].text, "Ann")
 	W.sent = {}
-	W.fire("RESURRECT_REQUEST", "Zed-Realm"); W.fire("PLAYER_ALIVE"); W.wait(10)
+	W.fire("RESURRECT_REQUEST", "Zed-Realm"); W.fire("PLAYER_ALIVE"); W.wait(15)
 	eq(#W.sent, 1); eq(W.sent[1].channel, "EMOTE"); eq(W.sent[1].text, "THANK"); eq(W.sent[1].target, "Zed-Realm")
 	join(); W.wait(3); W.sent = {}
-	W.fire("RESURRECT_REQUEST", "Zed"); W.fire("PLAYER_ALIVE"); W.wait(10)
+	W.fire("RESURRECT_REQUEST", "Zed"); W.fire("PLAYER_ALIVE"); W.wait(15)
 	eq(#W.sent, 1, "alone"); eq(W.sent[1].channel, "EMOTE")
 	W.sent = {}
-	W.fire("RESURRECT_REQUEST", "Ann"); W.wait(100); W.fire("PLAYER_UNGHOST"); W.wait(10)
+	W.fire("RESURRECT_REQUEST", "Ann"); W.wait(100); W.fire("PLAYER_UNGHOST"); W.wait(15)
 	eq(#W.sent, 0, "ran back long after")
 end)
 
@@ -348,14 +361,16 @@ test("first and last names: greets by first name, tells namesakes apart", functi
 	join("Ann Smith", "Ann Jones"); W.wait(40)
 	eq(#W.sent, 1); fromPool(ns, "groupWelcome", W.sent[1].text, "Ann")
 	W.sent = {}
-	W.fire("RESURRECT_REQUEST", "Ann Jones"); W.fire("PLAYER_ALIVE"); W.wait(10)
+	W.fire("RESURRECT_REQUEST", "Ann Jones"); W.fire("PLAYER_ALIVE"); W.wait(15)
 	eq(W.sent[1].channel, "PARTY"); fromPool(ns, "resurrect", W.sent[1].text, "Ann")
 	W.sent = {}
-	W.fire("RESURRECT_REQUEST", "Ann Brown"); W.fire("PLAYER_ALIVE"); W.wait(10)
+	W.fire("RESURRECT_REQUEST", "Ann Brown"); W.fire("PLAYER_ALIVE"); W.wait(15)
 	eq(W.sent[1].channel, "EMOTE"); eq(W.sent[1].target, "Ann Brown")
-	W.sent = {}
+	ns.SetPhrases("ding", "gz {name}"); W.sent = {}
 	W.fire("CHAT_MSG_SYSTEM", "Dan Hill has joined the guild."); W.fire("CHAT_MSG_GUILD", "ding", "Me Other"); W.wait(20, true)
-	eq(#W.sent, 2); fromPool(ns, "guildWelcome", W.sent[1].text, "Dan"); fromPool(ns, "ding", W.sent[2].text, "Me")
+	eq(#W.sent, 2)
+	table.sort(W.sent, function(a, b) return a.text:find("Me") == nil and b.text:find("Me") ~= nil end)
+	fromPool(ns, "guildWelcome", W.sent[1].text, "Dan"); fromPool(ns, "ding", W.sent[2].text, "Me")
 end)
 
 test("hellos and welcomes never address everyone", function()
@@ -474,6 +489,8 @@ test("options: the switches change what is said", function()
 	boxes[1].checked = false; boxes[1].scripts.OnClick(boxes[1]); eq(ns.db.enabled, false)
 	boxes[2].checked = false; boxes[2].scripts.OnClick(boxes[2]); eq(ns.db.moments.groupHello, false)
 	eq(ns.db.moments.groupWelcome, nil)
+	eq(ns.Example(ns.MOMENT_BY_KEY.groupHello), "/wave, or in chat if nobody is near: hi")
+	eq(ns.Example(ns.MOMENT_BY_KEY.summon), "/thank")
 end)
 
 -- Stands in for EllesmereUI, with the signatures from its skinning guide.
@@ -523,23 +540,23 @@ end)
 
 test("summons: /thank on arrival, not before, and not when declined", function()
 	start(); groupOf("Ann Smith", "Bob Hill")
-	W.far["Ann Smith"], W.summoner = true, "Ann Smith"
+	W.summoner = "Ann Smith"
 	W.fire("CONFIRM_SUMMON"); W.fire("CONFIRM_SUMMON"); W.wait(20); eq(#W.sent, 0, "before accepting")
-	W.far = {}; W.wait(10)
+	W.near["Ann Smith"] = true; W.wait(3)
 	eq(#W.sent, 1); eq(W.sent[1].channel, "EMOTE"); eq(W.sent[1].target, "Ann Smith")
-	W.sent, W.far = {}, { ["Ann Smith"] = true }
-	W.fire("CONFIRM_SUMMON"); W.wait(150); W.far = {}; W.wait(20); eq(#W.sent, 0, "declined")
+	W.sent, W.near = {}, {}
+	W.fire("CONFIRM_SUMMON"); W.wait(150); W.near["Ann Smith"] = true; W.wait(20); eq(#W.sent, 0, "declined")
 	W.summoner = SECRET; W.fire("CONFIRM_SUMMON"); W.summoner = nil; W.fire("CONFIRM_SUMMON"); W.wait(20)
 	eq(#W.sent, 0, "hidden or no summoner")
 end)
 
 test("group level-ups: one grats, only for a real level-up", function()
 	local ns = start(); W.levels["Ann Smith"] = 20; groupOf("Ann Smith")
-	W.fire("UNIT_LEVEL", "party1"); W.fire("UNIT_LEVEL", "player"); W.fire("UNIT_LEVEL", "target"); W.wait(10)
+	W.fire("UNIT_LEVEL", "party1"); W.fire("UNIT_LEVEL", "player"); W.fire("UNIT_LEVEL", "target"); W.wait(15)
 	eq(#W.sent, 0, "level only became known")
-	W.levels["Ann Smith"] = 21; W.fire("UNIT_LEVEL", "party1"); W.fire("UNIT_LEVEL", "party1"); W.wait(10)
+	W.levels["Ann Smith"] = 21; W.fire("UNIT_LEVEL", "party1"); W.fire("UNIT_LEVEL", "party1"); W.wait(15)
 	eq(#W.sent, 1); eq(W.sent[1].channel, "PARTY"); fromPool(ns, "groupDing", W.sent[1].text, "Ann")
-	W.wait(60); W.levels["Ann Smith"] = SECRET; W.fire("UNIT_LEVEL", "party1"); W.wait(10); eq(#W.sent, 1, "hidden level")
+	W.wait(60); W.levels["Ann Smith"] = SECRET; W.fire("UNIT_LEVEL", "party1"); W.wait(15); eq(#W.sent, 1, "hidden level")
 	W.levels["Bob"] = 30; join("Ann Smith", "Bob"); W.fire("UNIT_LEVEL", "party2"); W.wait(40)
 	for i = 2, #W.sent do fromPool(ns, "groupWelcome", W.sent[i].text) end
 end)
@@ -556,6 +573,64 @@ test("quiet mode: silent for an hour, across a login, then back", function()
 	ns, env = start()
 	env.SlashCmdList.NICETOBENICE("quiet"); eq(ns.IsEnabled("ding"), false)
 	W.panel.scripts.OnShow(); click("End quiet"); eq(ns.IsEnabled("ding"), true)
+end)
+
+-- What was sent, as "CHANNEL text target", without the phrases.
+local function emotes()
+	local list = {}
+	for _, m in ipairs(W.sent) do
+		list[#list + 1] = m.channel == "EMOTE" and (m.text .. " " .. m.target) or m.channel
+	end
+	return table.concat(list, ",")
+end
+
+test("emotes: used at once when somebody is near, and then no message", function()
+	start(); W.near = { Ann = true }; join("Ann", "Bob"); W.wait(2)
+	eq(emotes(), "WAVE none", "joining"); W.wait(40); eq(#W.sent, 1)
+	W.sent, W.near = {}, { Cat = true }; join("Ann", "Bob", "Cat"); W.wait(2)
+	eq(emotes(), "WAVE none", "newcomer near"); W.wait(40); W.sent = {}
+	W.near = { Ann = true }; join("Ann", "Bob", "Cat", "Dan"); W.wait(50)
+	eq(emotes(), "PARTY", "newcomer far, others near"); W.sent = {}
+	W.levels.Ann = 21; W.fire("UNIT_LEVEL", "party1"); W.wait(2); eq(emotes(), "CONGRATULATE Ann"); W.wait(20)
+	W.fire("CHAT_MSG_GUILD", "ding", "Ann"); W.wait(20, true); eq(#W.sent, 1, "same level-up, guild chat")
+	W.sent = {}
+	W.fire("RESURRECT_REQUEST", "Ann"); W.fire("PLAYER_ALIVE"); W.wait(2); eq(emotes(), "THANK Ann"); W.wait(20); eq(#W.sent, 1)
+	W.sent = {}
+	W.lockdown = true; W.fire("ENCOUNTER_END", 3451, "x", 1, 5, 1); W.wait(5); eq(#W.sent, 0)
+	W.lockdown = false; W.wait(2); eq(#W.sent, 1); eq(W.sent[1].channel, "EMOTE"); eq(W.sent[1].target, "none")
+	W.wait(20); eq(#W.sent, 1)
+	W.sent, W.dead = {}, { Me = true, Ann = true, Bob = true, Cat = true, Dan = true }
+	W.fire("PLAYER_DEAD"); W.wait(20); eq(emotes(), "PARTY", "wipe")
+end)
+
+test("emotes: guild moments, only for group members who are near", function()
+	start(); groupOf("Ann", "Bob"); W.near = { Ann = true }
+	W.fire("CHAT_MSG_GUILD", "ding", "Ann"); W.fire("CHAT_MSG_GUILD", "ding", "Bob"); W.fire("CHAT_MSG_GUILD", "ding", "Zed")
+	W.wait(3); eq(emotes(), "CONGRATULATE Ann", "no key press needed")
+	W.wait(20, true); eq(emotes(), "CONGRATULATE Ann,GUILD,GUILD")
+end)
+
+test("emotes: somebody who comes near while a message waits", function()
+	start(); join("Ann"); W.wait(4); eq(#W.sent, 0); W.near = { Ann = true }; W.wait(1)
+	eq(emotes(), "WAVE none"); W.wait(30); eq(#W.sent, 1)
+end)
+
+test("emotes: a refused one is retried with a key press, never as a message", function()
+	start(); W.blockAll, W.near = true, { Ann = true }; join("Ann"); W.wait(20); eq(W.blocked, 1)
+	W.wait(3, true); eq(emotes(), "WAVE none"); W.wait(30, true); eq(#W.sent, 1)
+end)
+
+test("emotes: when the game won't tell the range, being visible counts", function()
+	start(); W.rangeUnknown, W.near = true, { Ann = true }; join("Ann"); W.wait(2); eq(emotes(), "WAVE none")
+end)
+
+test("chat messages wait 7 to 13 seconds after the event", function()
+	for _ = 1, 30 do
+		start(); groupOf("Ann"); local at = W.now
+		W.fire("ENCOUNTER_END", 3451, "x", 1, 5, 1); W.wait(15)
+		local delay = W.sent[1].at - at
+		assert(delay >= 7 and delay <= 14, "waited " .. delay)
+	end
 end)
 
 local failed = 0
