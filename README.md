@@ -9,15 +9,26 @@ A World of Warcraft: Forever addon that says the friendly things for you.
 | Someone joins your group | Welcomes them |
 | Someone in your group levels up | Congratulates them |
 | The group wipes | Says something encouraging |
-| Someone resurrects you | Thanks them in group chat, or with `/thank` if they're not in your group |
-| Someone summons you | Thanks them with `/thank` |
+| Someone resurrects you | Thanks them |
+| Someone summons you | Thanks them |
 | The last boss dies | Thanks the group |
 | A guildmate says "ding" | Congratulates them |
 | A guildmate earns an achievement | Congratulates them, if the game announces it |
 | Someone joins the guild | Welcomes them |
 
+**Emotes come first.** If the players it is for are in your group and near enough
+to see it, the addon uses one of the game's emotes right away, and says nothing:
+
+| Moment | Emote |
+|---|---|
+| You join a group, or someone joins your group or guild | `/wave` |
+| Someone levels up, says "ding" or earns an achievement | `/congratulate` |
+| Someone resurrects or summons you | `/thank` |
+| The last boss dies | `/thank`, `/cheer` or `/applaud` |
+
+**Otherwise it says something in chat**, 7 to 13 seconds later. That is the case
+when nobody is near, for most guild moments, and after a wipe. It never does both.
 Phrases are short and picked at random, never the same one twice in a row.
-Messages wait a few seconds, and there is always a gap between them.
 
 ## Options
 
@@ -29,16 +40,15 @@ of one message, and saves your changes as you type.
 | `/ntbn on`, `/ntbn off` | Switches the whole addon on or off |
 | `/ntbn quiet` | Stops all messages for an hour, or starts them again |
 | `/ntbn status` | Lists what is on |
-| `/ntbn test <moment>` | Shows you an example phrase, without sending it |
-| `/ntbn say <moment>` | Really sends one |
+| `/ntbn test <moment>` | Shows you the emote and an example phrase, without sending them |
+| `/ntbn say <moment>` | Really does it, as an emote or in chat |
 | `/ntbn debug` | Shows what the addon notices and sends |
 
 If you use EllesmereUI, the options window follows its style, accent color and
 font. Otherwise it looks like the rest of the game's options.
 
 Moments: `guildHello`, `groupHello`, `groupWelcome`, `groupDing`, `wipe`,
-`resurrect`, `summon`,
-`lastBoss`, `ding`, `guildAchievement`, `guildWelcome`.
+`resurrect`, `summon`, `lastBoss`, `ding`, `guildAchievement`, `guildWelcome`.
 
 ## What the game limits
 

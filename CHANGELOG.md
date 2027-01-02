@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.6
+
+- Emotes first: when the players are near enough to see it, the addon now uses one of the game's emotes right away (/wave, /thank, /congratulate, /cheer or /applaud) and says nothing in chat.
+- Chat messages are for when no emote is possible: nobody is near, the message is for the guild, or the group wiped.
+- Guild, party, raid and instance messages now wait a random 7 to 13 seconds.
+- A group member who levels up and also says "ding" in guild chat is congratulated once, not twice.
+
 ## 0.1.5
 
 - New: thanks whoever summons you, with the /thank emote.
